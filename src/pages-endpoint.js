@@ -76,21 +76,18 @@
         const urlCard = el('section', 'reach-card');
         urlCard.appendChild(el('header', 'reach-card-head', 'Base URL'));
         const urlRow = el('div', 'reach-url-row');
-        const urlCode = el('code', 'reach-url', core.store.pointerUrl ? core.store.pointerUrl + '/v1' : 'resolving…');
+        const urlCode = el('code', 'reach-url', core.publicBaseUrl);
         urlRow.appendChild(urlCode);
         const copyBtn = el('button', 'reach-btn reach-btn-sm', 'Copy');
         copyBtn.addEventListener('click', () => {
-            if (core.store.pointerUrl) {
-                core.copyText(core.store.pointerUrl + '/v1').then(ok => toast(ok ? 'Copied ✓' : 'Copy failed', ok ? 'ok' : 'error'));
-            }
+            core.copyText(core.publicBaseUrl).then(ok => toast(ok ? 'Copied ✓' : 'Copy failed', ok ? 'ok' : 'error'));
         });
         urlRow.appendChild(copyBtn);
         urlCard.appendChild(urlRow);
         const meta = el('div', 'reach-meta-row');
         meta.appendChild(chip('GPU server models'));
         meta.appendChild(chip('tokens/s telemetry'));
-        meta.appendChild(chip('unlimited · free'));
-        meta.appendChild(chip('no API key'));
+        meta.appendChild(chip('API key required'));
         urlCard.appendChild(meta);
         body.appendChild(urlCard);
 
@@ -522,11 +519,11 @@
 
         core.refreshPointer().then(() => {
             const fresh = core.store.pointerUrl;
+            urlCode.textContent = core.publicBaseUrl;
+            diagUrlCode.textContent = fresh;
             if (!fresh || fresh === renderedUrl) {
-                urlCode.textContent = fresh ? fresh + '/v1' : urlCode.textContent;
                 return;
             }
-            urlCode.textContent = fresh + '/v1';
             usageCard.querySelectorAll('.reach-snippet code').forEach(code => {
                 code.textContent = code.textContent.split(renderedUrl).join(fresh);
             });

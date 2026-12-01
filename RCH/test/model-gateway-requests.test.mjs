@@ -55,10 +55,13 @@ class RequestLedger {
   settle() { throw new Error('Provider usage ledger must not be called.'); }
 }
 
-async function fixture(t, fetchImpl, options = {}) {
+async function fixture(t, complete, options = {}) {
   const models = options.models || [model()];
   const store = options.store || new RequestLedger();
   const account = options.account || { id: 'alice', allowedModels: models };
+  // Keep discovery separate from the completion calls counted, cancelled or held pending by these tests.
+  const fetchImpl = (url, init) => init.method === 'GET' && new URL(url).pathname === '/v1/models'
+    ? response({ data: options.liveModels ?? [] }) : complete(url, init);
   const gateway = createModelGateway({ store, models, subscription, fetchImpl, timeoutMs: options.timeoutMs ?? 2000,
     maxConcurrency: options.maxConcurrency || 6,
     // These intentionally dangerous alternatives must never enter request dispatch.
@@ -81,6 +84,63 @@ test('request mode needs no upstream credentials and exposes request pricing onl
   assert.deepEqual(catalog.data[0].capabilities, { outputTokenLimit: true, automaticOutput: true, jsonSchema: false });
   assert.deepEqual(catalog.data[0].pricing, { unit: 'request', includedRequests: 1500, usdMicrosPerRequest: 10000 });
   assert.doesNotMatch(JSON.stringify(catalog), /21302|bridge|token|SECRET/);
+});
+
+test('subscription vision forwards inline pixels only on the selected image route and preserves replay identity', async t => {
+  const target = 'LiquidAI/LFM3-Omni-2B';
+  const vision = model({ id: 'lfm3-omni-2b', bridge: { kind: 'gpu', model: target } });
+  const offline = model({ id: 'lfm3-vl-2b', bridge: { kind: 'gpu', model: 'LiquidAI/LFM3-VL-2B' } });
+  const sent = [];
+  const f = await fixture(t, async (url, options) => {
+    assert.equal(url, 'http://127.0.0.1:8100/v1/chat/completions');
+    sent.push(JSON.parse(options.body));
+    const usage = { prompt_tokens: 40, completion_tokens: 2, total_tokens: 42 };
+    return response(completion({ model: target, ...(sent.at(-1).tool_choice !== 'required' && { usage }) }));
+  }, { models: [model(), offline, vision], liveModels: [{ id: 'another-model' }, { id: target, max_model_len: 4096 }] });
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5W22cAAAAASUVORK5CYII=';
+  const image = { type: 'image_url', image_url: { url: png } };
+  const withImage = content => ({ model: vision.id, messages: [{ role: 'user', content }] });
+  const catalog = await (await fetch(f.base + '/v1/models')).json();
+  assert.equal(catalog.data.find(m => m.id === vision.id).capabilities.vision, true);
+  assert.equal(catalog.data.find(m => m.id === offline.id).capabilities.vision, false);
+  for (const body of [
+    request({ messages: [{ role: 'user', content: [image] }] }),
+    withImage([{ type: 'image_url', image_url: { url: 'https://example.invalid/picture.png' } }]),
+    withImage([{ type: 'image_url', image_url: { url: 'data:image/png;base64,A===' } }]),
+    withImage([{ type: 'image_url', image_url: { url: 'data:image/svg+xml;base64,AAAA' } }]),
+    withImage([image, { type: 'text', text: 'x'.repeat(4096) }]),
+    withImage(Array(5).fill(image)),
+    { model: vision.id, messages: [{ role: 'assistant', content: [image] }] },
+  ]) assert.equal((await f.call(body)).status, 400);
+  const overLimit = 'A'.repeat(4 * Math.ceil((10 * 1024 * 1024 + 1) / 3));
+  const oversized = await f.call(withImage([{ type: 'image_url', image_url: { url: 'data:image/png;base64,' + overLimit } }]));
+  assert.equal(oversized.status, 400);
+  assert.equal((await oversized.json()).error.code, 'image_limit');
+  assert.equal(f.store.reservations.length, 0);
+  const body = withImage([image]);
+  assert.equal((await f.call(body)).status, 200);
+  assert.deepEqual(sent[0].messages, body.messages);
+  assert.equal(sent[0].model, target);
+  assert.equal((await f.call(body)).headers.get('x-reach-replayed'), 'true');
+  assert.equal((await f.call(withImage([{ type: 'text', text: 'Describe this.' }, image]))).status, 409);
+  assert.equal(sent.length, 1);
+  assert.equal(f.store.settlements.length, 1);
+  const toolRequest = { ...withImage([{ type: 'text', text: 'Describe this.' }, image]), stream: true,
+    tools: [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object' } } }] };
+  const result = await f.call(toolRequest, 'image-with-tools');
+  assert.equal(result.status, 200);
+  assert.match(result.headers.get('content-type'), /text\/event-stream/);
+  const events = await result.text();
+  assert.match(events, /"total_tokens":42/);
+  assert.match(events, /data: \[DONE\]/);
+  assert.equal(sent[1].stream, false);
+  assert.deepEqual(sent[1].tools, toolRequest.tools);
+  assert.deepEqual(sent[1].messages, toolRequest.messages);
+  assert.equal((await f.call(toolRequest, 'image-with-tools')).headers.get('x-reach-replayed'), 'true');
+  assert.equal((await f.call({ ...toolRequest, tool_choice: 'required' }, 'missing-usage')).status, 502);
+  assert.equal(sent.length, 3);
+  assert.equal(f.store.settlements.length, 2);
+  assert.deepEqual(f.store.releases, ['alice/missing-usage']);
 });
 
 test('Gemma nullable array-item tools render without changing caller schema or replay identity', async t => {

@@ -52,13 +52,11 @@
             const cEndpoint = dashCard('Public endpoint', () => {
                 const wrap = el('div', 'reach-card-body');
                 const row = el('div', 'reach-url-row');
-                const code = el('code', 'reach-url', core.store.pointerUrl || 'resolving…');
+                const code = el('code', 'reach-url', core.publicBaseUrl);
                 row.appendChild(code);
                 const copyBtn = el('button', 'reach-btn reach-btn-sm', 'Copy');
                 copyBtn.addEventListener('click', () => {
-                    if (core.store.pointerUrl) {
-                        core.copyText(core.store.pointerUrl).then(ok => toast(ok ? 'Copied ✓' : 'Copy failed', ok ? 'ok' : 'error'));
-                    }
+                    core.copyText(core.publicBaseUrl).then(ok => toast(ok ? 'Copied ✓' : 'Copy failed', ok ? 'ok' : 'error'));
                 });
                 row.appendChild(copyBtn);
                 wrap.appendChild(row);
@@ -66,7 +64,7 @@
                 const meta = el('div', 'reach-meta-row');
                 const metaModel = chip('model: gpt-4o');
                 const metaStream = chip('streaming ✓');
-                const metaAuth = chip('no API key');
+                const metaAuth = chip('API key required');
                 meta.appendChild(metaModel);
                 meta.appendChild(metaStream);
                 meta.appendChild(metaAuth);
@@ -288,7 +286,7 @@
 
             // Patch URL code
             if (dom.urlCode) {
-                dom.urlCode.textContent = core.store.pointerUrl || ('http://127.0.0.1:' + (snap.port || 20777) + '/v1');
+                dom.urlCode.textContent = core.publicBaseUrl;
             }
             if (dom.metaModel && snap.models) {
                 dom.metaModel.textContent = 'models: ' + snap.models.join(', ');

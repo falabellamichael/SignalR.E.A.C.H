@@ -42,7 +42,14 @@ test('mixed private catalogs remain intact while every public model surface and 
     upstreamKeyEnv: 'REACH_TEST_UPSTREAM', models, subscription, redemption: { enabled: false } },
   process.cwd(), { REACH_TEST_UPSTREAM: 'server-only-test-relay-credential' });
   let calls = 0;
-  const forbidden = () => { calls++; throw new Error('Unavailable models cannot reserve or dispatch.'); };
+  // Read-only bridge discovery probes are expected operator traffic; the
+  // forbidden count covers inference dispatch and billing operations only.
+  const forbidden = (url, init) => {
+    if (init?.method === 'GET' && new URL(url).pathname === '/v1/models')
+      return Promise.resolve(new Response(JSON.stringify({ data: [] }), { headers: { 'content-type': 'application/json' } }));
+    calls++;
+    throw new Error('Unavailable models cannot reserve or dispatch.');
+  };
   const account = { id: 'fixture', allowedModels: models.filter(model => model.metered === true), walletAddress: null, plan: { id: 'basic-wallet', status: 'active' } };
   const store = { models, reserveRequest: forbidden, settleRequest: forbidden, releaseRequest: forbidden,
     markRequestUncertain: forbidden, reserve: forbidden, reserveUsd: forbidden,

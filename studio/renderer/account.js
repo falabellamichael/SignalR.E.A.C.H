@@ -2,7 +2,6 @@
 (() => {
   const api = window.reach?.account, view = window.ReachAccountView;
   if (!api || !view || !document.getElementById('home-account-service')) return;
-  const defaultServiceOrigin = 'https://unbent-semicolon-hermit.ngrok-free.dev';
   const el = id => document.getElementById('home-' + id);
   let state = {}, busy = false, refreshing = false, serviceDirty = false;
   let pendingPlusCheckout = null;
@@ -22,7 +21,7 @@
   function render(next) {
     state = next || {}; const model = view.derive(state);
     el('account-badge').textContent = model.badge;
-    if (!serviceDirty && document.activeElement !== el('account-service')) el('account-service').value = state.baseUrl || defaultServiceOrigin;
+    if (!serviceDirty && document.activeElement !== el('account-service')) el('account-service').value = state.baseUrl || state.defaultBaseUrl || '';
     el('account-service').disabled = busy || model.connecting;
     el('account-configure').disabled = busy || model.connecting;
     el('account-connect').disabled = busy || !model.canConnect;

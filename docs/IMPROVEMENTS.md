@@ -263,7 +263,7 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4/
 <!-- BASELINE:START -->
 | Metric | Value |
 | --- | --- |
-| `studio/main.mjs lines` | 5,148 |
+| `studio/main.mjs lines` | 5,152 |
 | `studio/renderer/app.js lines` | 146 |
 | `studio/preload.cjs lines` | 251 |
 | `studio/agent modules` | 117 |

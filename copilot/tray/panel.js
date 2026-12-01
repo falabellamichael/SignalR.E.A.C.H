@@ -51,7 +51,7 @@ async function refresh() {
         $('#connection-error').textContent = st.why || '';
         pill.title = st.why || '';
         $('#st-session').textContent = isEndpoint
-            ? (st.model || st.models?.[0] || 'Free endpoints')
+            ? (st.model || st.models?.[0] || 'Model endpoint')
             : isChatgpt ? 'ChatGPT' : isCodegpt ? (st.model || 'CodeGPT economy')
                 : isGemini ? 'Gemini (web)' : 'Microsoft 365 Copilot';
         $('#st-port').textContent = st.bridgeUp ? (st.bridgePort + ' listening') : 'DOWN';

@@ -17,6 +17,13 @@ vscode/package-lock.json
 # logs
 copilot/tray/*.log
 
+# Gateway runtime state written next to the service modules: the per-request
+# JSONL trace and the persisted compression fold cache. Machine-specific traffic
+# data that must never be committed.
+RCH/service/.gateway-log.jsonl
+RCH/service/.fold-cache.json
+RCH/service/.fold-cache.json.tmp
+
 copilot/tray/dist/
 
 .vscode/

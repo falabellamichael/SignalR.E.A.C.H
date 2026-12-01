@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Origin, [Parameter(Mandatory=$true)][string]$PipeName, [switch]$ValidateOnly, [switch]$PipeSelfTest)
+param([Parameter(Mandatory=$true)][string]$Origin, [Parameter(Mandatory=$true)][string]$PipeName, [switch]$HostedChat, [switch]$ValidateOnly, [switch]$PipeSelfTest)
 $ErrorActionPreference = 'Stop'
 $nativePipe = $null
 $nativePassword = $null
@@ -34,7 +34,7 @@ try {
     }
 
     $nativeWindow = New-Object System.Windows.Window
-    $nativeWindow.Title = 'SignalREACH - model discovery key'
+    $nativeWindow.Title = if ($HostedChat) { 'SignalREACH - hosted API key' } else { 'SignalREACH - model discovery key' }
     $nativeWindow.Width = 550
     $nativeWindow.SizeToContent = [System.Windows.SizeToContent]::Height
     $nativeWindow.ResizeMode = [System.Windows.ResizeMode]::NoResize
@@ -43,7 +43,8 @@ try {
     $nativeLayout = New-Object System.Windows.Controls.StackPanel
     $nativeLayout.Margin = New-Object System.Windows.Thickness(24)
     $nativeIntro = New-Object System.Windows.Controls.TextBlock
-    $nativeIntro.Text = "Enter your relay API key for model discovery at:`n$Origin`n`nIt will be encrypted for this Windows account."
+    $nativePurpose = if ($HostedChat) { 'hosted model discovery and chat' } else { 'model discovery' }
+    $nativeIntro.Text = "Enter your API key for $nativePurpose at:`n$Origin`n`nIt will be encrypted for this Windows account."
     $nativeIntro.TextWrapping = [System.Windows.TextWrapping]::Wrap
     $nativeLayout.Children.Add($nativeIntro) | Out-Null
     $nativePassword = New-Object System.Windows.Controls.PasswordBox

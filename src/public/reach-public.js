@@ -10,6 +10,8 @@
     const PREFS_KEY = 'signal-reach-public.preferences.v1';
     const API = '/api/extensions/rag-workspace';
     const SETTINGS_HUB_URL = 'http://127.0.0.1:21309';
+    const REACH_ENDPOINT = 'https://192-102-139-28.sslip.io/v1';
+    const LEGACY_ORIGIN = 'https://unbent-semicolon-hermit.ngrok-free.dev';
     let context = null;
     let root = null;
     const PAGES = [
@@ -76,6 +78,10 @@
         } catch (_error) { return {}; }
     }
     const preferences = Object.assign({ endpointId: '', name: '', baseUrl: '', model: '', defaults: {} }, readPreferences());
+    if (isLegacyEndpoint(preferences.baseUrl)) {
+        Object.assign(preferences, { endpointId: '', baseUrl: REACH_ENDPOINT, model: '', defaults: {} });
+        connectionStatus = 'Save the new REACH endpoint with your API key.';
+    }
     const statistics = readStatistics(preferences.statistics);
     const models = new Set(preferences.model ? [preferences.model] : []);
 
@@ -138,6 +144,10 @@
             node.textContent = message;
             node.classList.toggle('sr-public-error', !!error);
         }
+    }
+    function isLegacyEndpoint(value) {
+        const base = value.replace(/\/+$/, '');
+        return base === LEGACY_ORIGIN || base === LEGACY_ORIGIN + '/v1';
     }
     function normalizeUrl(raw) {
         const url = new URL(raw.trim());
@@ -215,23 +225,24 @@
                     preferences.defaults = {};
                     lastResponse = '';
                 }
-                preferences.endpointId = chosen.id;
+                const moved = isLegacyEndpoint(chosen.baseUrl);
+                preferences.endpointId = moved ? '' : chosen.id;
                 preferences.name = chosen.name;
-                preferences.baseUrl = chosen.baseUrl;
-                preferences.model = chosen.model;
+                preferences.baseUrl = moved ? REACH_ENDPOINT : chosen.baseUrl;
+                preferences.model = moved ? '' : chosen.model;
                 models.clear();
-                chosen.models.forEach(model => models.add(model));
+                if (!moved) chosen.models.forEach(model => models.add(model));
                 if (preferences.model) models.add(preferences.model);
                 connectionStatus = 'Not checked';
                 savePreferences();
                 render();
-                status('Connection selected. Refresh models to check availability.');
+                status(moved ? 'REACH has moved. Save the new address with your REACH API key.' : 'Connection selected. Refresh models to check availability.');
             }, 'sr-public-button sr-public-primary'));
         }
         const connection = card('Your connection', 'Use your own account or a local model. Saving adds this connection to SimpleRAG; an existing connection at the same URL is updated.');
         const grid = element('div', 'sr-public-grid');
         const name = input('text', preferences.name, 'My provider');
-        const url = input('url', preferences.baseUrl, 'Provider base URL, including /v1 if required');
+        const url = input('url', preferences.baseUrl || REACH_ENDPOINT, 'Provider base URL, including /v1 if required');
         const key = input('password', '', 'Enter your API key; leave empty for a local model');
         key.autocomplete = 'off';
         grid.appendChild(field('Connection name', name));
@@ -239,7 +250,13 @@
         grid.appendChild(field('Your API key', key, 'Saved by SimpleRAG. The extension does not keep a copy.'));
         connection.appendChild(grid);
         const save = button('Save connection', () => action(save, async () => {
-            const baseUrl = normalizeUrl(url.value);
+            const entered = normalizeUrl(url.value);
+            if (isLegacyEndpoint(entered)) {
+                url.value = REACH_ENDPOINT;
+                key.value = '';
+                throw new Error('REACH has moved. Enter your API key for the new address and save again.');
+            }
+            const baseUrl = entered === new URL(REACH_ENDPOINT).origin ? REACH_ENDPOINT : entered;
             const data = await request('/model-endpoints', {
                 name: name.value.trim() || 'SignalREACH - my provider', base_url: baseUrl,
                 api_key: key.value.trim(), default_model: '',

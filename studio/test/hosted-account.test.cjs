@@ -43,7 +43,8 @@ async function login(f) { await f.manager.configure('https://reach.test'); await
 test('service and browser origins reject redirects, credentials and unsafe transports', () => {
   assert.equal(serviceUrl(' https://reach.test/ '), 'https://reach.test');
   assert.equal(serviceUrl('http://127.0.0.1:8010'), 'http://127.0.0.1:8010');
-  for (const value of ['http://reach.test', 'https://user:pass@reach.test', 'https://reach.test/v1', 'https://reach.test/?key=secret', 'file:///etc/passwd']) assert.throws(() => serviceUrl(value));
+  assert.equal(serviceUrl('https://reach.test/v1/'), 'https://reach.test');
+  for (const value of ['http://reach.test', 'https://user:pass@reach.test', 'https://reach.test/v1/models', 'https://reach.test/?key=secret', 'file:///etc/passwd']) assert.throws(() => serviceUrl(value));
   assert.throws(() => browserUrl('https://evil.test/login', 'https://reach.test'));
   assert.throws(() => browserUrl('javascript:alert(1)', 'https://reach.test'));
   assert.throws(() => browserUrl('https://user:pass@reach.test/login', 'https://reach.test'));
@@ -57,7 +58,7 @@ test('hosted ngrok API requests pass through the tunnel warning', async t => {
 });
 
 test('public sign-in opens the website with only the flow id and preserves origin checks', () => {
-  const origin = 'https://unbent-semicolon-hermit.ngrok-free.dev', flow = 'a'.repeat(64);
+  const origin = 'https://192-102-139-28.sslip.io', flow = 'a'.repeat(64);
   const url = `${origin}/wallet/connect#flow=${flow}`;
   assert.equal(signInBrowserUrl(url, origin), `https://signalreach.ca/login.html#client=studio&flow=${flow}`);
   assert.equal(signInBrowserUrl(url, origin, true), `https://signalreach.ca/login.html#client=studio&flow=${flow}&mode=wallet`);
@@ -68,7 +69,7 @@ test('public sign-in opens the website with only the flow id and preserves origi
 });
 
 test('public Studio connect retains PKCE proof while website approval completes the same flow', async t => {
-  const origin = 'https://unbent-semicolon-hermit.ngrok-free.dev', flowId = 'b'.repeat(64), requests = [];
+  const origin = 'https://192-102-139-28.sslip.io', flowId = 'b'.repeat(64), requests = [];
   const f = fixture(t);
   const original = f.args.fetchImpl;
   const manager = createHostedAccount({...f.args, fetchImpl: async (url, init) => {
@@ -89,6 +90,21 @@ test('public Studio connect retains PKCE proof while website approval completes 
   await manager.linkWallet();
   assert.equal(f.opened[1], `https://signalreach.ca/login.html#client=studio&flow=${flowId}&mode=wallet`);
   assert.equal(f.opened.some(url => url.includes(exchange.codeVerifier) || url.includes(start.state) || url.includes(TOKEN)), false);
+});
+
+test('a saved tunnel connection moves to the hosted API and requires a new sign-in', async t => {
+  const f = fixture(t);
+  const oldOrigin = 'https://unbent-semicolon-hermit.ngrok-free.dev';
+  const baseUrl = 'https://192-102-139-28.sslip.io';
+  const encryptedSession = f.vault.encryptString(JSON.stringify({accessToken: TOKEN, expiresAt: new Date(Date.now() + 60_000).toISOString()})).toString('base64');
+  fs.writeFileSync(f.file, JSON.stringify({schemaVersion: 1, baseUrl: oldOrigin, encryptedSession}));
+  assert.equal(f.manager.state().status, 'disconnected');
+  assert.equal(f.manager.state().baseUrl, baseUrl);
+  const active = f.manager.hydrate({activeConnection: MANAGED_ID, connections: [{id: MANAGED_ID, endpoint: oldOrigin + '/v1'}]});
+  assert.equal(active.endpoint, baseUrl + '/v1');
+  assert.equal(active.accessKey, '');
+  await f.manager.refresh();
+  assert.deepEqual(f.requests.map(call => [call.url, call.headers.Authorization]), [[baseUrl + '/v1/account/config', undefined]]);
 });
 
 test('PKCE login keeps credentials and verifiers out of public state and settings', async t => {

@@ -208,7 +208,7 @@
       "properties": {
         "simplereach.endpoint": {
           "type": "string",
-          "default": "https://gist.githubusercontent.com/falabellamichael/e261e0c31ad08c373bcd667b6982847a/raw/simple-reach-endpoint.txt",
+          "default": "https://192-102-139-28.sslip.io/v1",
           "markdownDescription": "An OpenAI-compatible endpoint or endpoint pointer. Hosted REACH GPU models always use the REACH subscription connection and require a signed-in account."
         },
         "simplereach.additionalEndpoints": {

@@ -71,9 +71,16 @@ async function openModelPicker(arg) {
   // saved rows and derived from the hostname for ad-hoc ones.
   if (source) source.textContent = `From: ${res.connectionName || label || 'the active connection'}`;
 
+  // The catalog advertises a display name alongside each id (e.g. the public
+  // `edge0-120b` route now serves Nemotron). Show the name; the id stays the
+  // value that gets picked, filtered, and stored.
+  const names = new Map((res.modelInfo || []).map(m => [m.id, m.name]).filter(([, n]) => n));
+  const labelFor = id => names.get(id) || id;
+
   const render = (filter) => {
     choices.replaceChildren();
-    const filtered = res.models.filter(m => !filter || m.toLowerCase().includes(filter.toLowerCase()));
+    const needle = filter.toLowerCase();
+    const filtered = res.models.filter(m => !filter || m.toLowerCase().includes(needle) || labelFor(m).toLowerCase().includes(needle));
     if (!filtered.length) {
       const none = document.createElement('div');
       none.className = 'dim';
@@ -85,7 +92,19 @@ async function openModelPicker(arg) {
     for (const id of filtered) {
       const btn = document.createElement('button');
       btn.className = 'model-choice';
-      btn.textContent = id;
+      const name = labelFor(id);
+      if (name !== id) {
+        const nameEl = document.createElement('span');
+        nameEl.className = 'model-choice-name';
+        nameEl.textContent = name;
+        const idEl = document.createElement('span');
+        idEl.className = 'model-choice-id dim';
+        idEl.textContent = id;
+        btn.append(nameEl, idEl);
+        btn.title = id;
+      } else {
+        btn.textContent = id;
+      }
       btn.onclick = () => {
         if (modelPickerPick) modelPickerPick(id);
         closeModelPicker();

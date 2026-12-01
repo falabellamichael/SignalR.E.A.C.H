@@ -395,8 +395,9 @@ async function executeComposerCommand(parsed, snapshot = {}) {
       const result = await reachApi.listModels();
       if (!result.ok) throw new Error(result.err);
       const filter = remainder.trim().toLowerCase();
-      const models = (result.models || []).filter(model => !filter || model.toLowerCase().includes(filter));
-      commandOutput([`Models on ${result.connectionName || 'active connection'} (${models.length})`, ...models.slice(0, 100).map(model => `• ${model}`)].join('\n'));
+      const names = new Map((result.modelInfo || []).map(m => [m.id, m.name]).filter(([, n]) => n));
+      const models = (result.models || []).filter(model => !filter || model.toLowerCase().includes(filter) || (names.get(model) || '').toLowerCase().includes(filter));
+      commandOutput([`Models on ${result.connectionName || 'active connection'} (${models.length})`, ...models.slice(0, 100).map(model => `• ${names.get(model) ? `${names.get(model)} — ${model}` : model}`)].join('\n'));
       return;
     }
     case 'model-use': {

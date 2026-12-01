@@ -27,7 +27,7 @@ const path = require('node:path');
 const os = require('node:os');
 // Keep the existing Copilot session directory across source and packaged launches.
 app.setPath('userData', path.join(app.getPath('appData'), 'signalreach-copilot-tray'));
-const { createEndpointClient } = require('./endpoint');
+const { createEndpointClient, REACH_ORIGIN } = require('./endpoint');
 const { createGeminiBrowser } = require('./gemini');
 const { createDevinBrowser } = require('./devin');
 const { createCodexBrowser } = require('./codex');
@@ -37,14 +37,24 @@ const { promptForModelKey } = require('./native-model-key');
 const modelCredentials = createModelCredentialStore({
     file: path.join(app.getPath('userData'), 'model-discovery-key.json'), safeStorage, prompt: promptForModelKey
 });
-const endpoints = createEndpointClient(path.join(app.getPath('userData'), 'tray-settings.json'), { modelCredentials });
+const reachCredentials = createModelCredentialStore({
+    file: path.join(app.getPath('userData'), 'reach-api-key.json'), safeStorage,
+    prompt: origin => promptForModelKey(origin, true)
+});
+const endpoints = createEndpointClient(path.join(app.getPath('userData'), 'tray-settings.json'), { modelCredentials, reachCredentials });
 const resumeModelPolling = () => endpoints.resumePolling();
-async function configureModelDiscoveryKey() {
+async function configureModelKey(hostedChat = false) {
+    if (hostedChat && process.platform !== 'win32') {
+        dialog.showMessageBoxSync({ type: 'info', title: 'REACH API key',
+            message: 'Set REACH_BASE_URL to ' + REACH_ORIGIN + '/v1 and REACH_KEY to your API key in the environment used to launch the tray.' });
+        return;
+    }
     try {
-        const origin = await endpoints.modelOrigin();
-        if (await modelCredentials.promptForOrigin(origin)) {
+        const origin = hostedChat ? REACH_ORIGIN : await endpoints.modelOrigin();
+        const store = hostedChat ? reachCredentials : modelCredentials;
+        if (await store.promptForOrigin(origin)) {
             endpoints.invalidateDiscovery();
-            dialog.showMessageBoxSync({ type: 'info', title: 'SignalREACH', message: 'Model-discovery key encrypted and saved locally.' });
+            dialog.showMessageBoxSync({ type: 'info', title: 'SignalREACH', message: hostedChat ? 'REACH API key encrypted and saved for hosted models and chat.' : 'Model-discovery key encrypted and saved locally.' });
         }
     } catch (_) {
         dialog.showErrorBox('SignalREACH', 'Secure model key entry could not complete. No plaintext key was saved.');
@@ -2586,9 +2596,10 @@ function buildTrayMenu() {
     const codegptVisible = !!(codegptWin && !codegptWin.isDestroyed() && codegptWin.isVisible());
     const geminiVisible = geminiBrowser.health().visible;
     return Menu.buildFromTemplate([
-        { label: 'Set model discovery key...', click: () => { void configureModelDiscoveryKey(); } },
+        { label: 'Set REACH API key...', click: () => { void configureModelKey(true); } },
+        { label: 'Set model discovery key...', click: () => { void configureModelKey(); } },
         { type: 'separator' },
-        { label: 'Free model endpoints', type: 'radio', checked: endpoints.getSettings().provider === 'endpoint',
+        { label: 'REACH or custom endpoint', type: 'radio', checked: endpoints.getSettings().provider === 'endpoint',
           click: () => { saveTraySettings({ provider: 'endpoint' }); openPanel(); } },
         { label: 'Microsoft 365 Copilot', type: 'radio', checked: endpoints.getSettings().provider === 'copilot',
           click: () => { saveTraySettings({ provider: 'copilot' }); openPanel(); } },
@@ -2695,7 +2706,7 @@ function createTray() {
     if (image.isEmpty()) throw new Error('SignalREACH tray-icon.png is missing.');
     if (process.platform === 'darwin') image = image.resize({ width: 18, height: 18 });
     tray = new Tray(image);
-    tray.setToolTip('SignalREACH — free endpoints, Copilot, ChatGPT, and Gemini');
+    tray.setToolTip('SignalREACH — model endpoints, Copilot, ChatGPT, and Gemini');
     refreshNativeMenus();
     if (process.platform === 'darwin') {
         tray.setIgnoreDoubleClickEvents(true);

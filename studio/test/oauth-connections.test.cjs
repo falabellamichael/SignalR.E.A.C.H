@@ -6,6 +6,12 @@ const { validateClients } = require('../agent/oauth-clients.cjs');
 const { authorizeGithubDevice, githubToken, configureGrantStore, brokerRequest } = require('../agent/oauth-grants.cjs');
 const reply = data => ({ ok: true, status: 200, json: async () => data });
 
+test('only the retired public callback service moves to the new origin', () => {
+  const custom = {clientId:'fixture-custom',brokerOrigin:'https://broker.fixture'};
+  assert.deepEqual(validateClients({slack:custom}).slack, custom);
+  assert.throws(() => validateClients({discord:{...custom,brokerOrigin:'https://unbent-semicolon-hermit.ngrok-free.dev/v1'}}));
+});
+
 test('hosted connection errors preserve rate-limit metadata without exposing provider details', async () => {
   await assert.rejects(brokerRequest('discord', { brokerOrigin: 'https://fixture.example' }, 'chat-poll', {}, { fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({ retryAfter: 46.2, error: 'fixture-secret' }) }) }), error => error.status === 429 && error.retryAfter === 47 && !error.message.includes('fixture-secret'));
 });
@@ -13,8 +19,9 @@ test('hosted connection errors preserve rate-limit metadata without exposing pro
 test('hosted Slack, Notion and Discord complete with a customer proof, use server secrets, and preserve manual tokens', async t => {
   const { createConnectionsOAuth } = await import('../../RCH/service/connections-oauth.mjs');
   const { createServer } = require('node:http');
-  const originalFetch = global.fetch, origin = 'https://broker.fixture';
-  const clients = Object.fromEntries(['slack','notion','discord'].map(id => [id, { clientId: 'fixture-' + id, brokerOrigin: origin }]));
+  const originalFetch = global.fetch, origin = 'https://192-102-139-28.sslip.io';
+  const clients = validateClients(Object.fromEntries(['slack','notion','discord'].map(id => [id, { clientId: 'fixture-' + id, brokerOrigin: 'https://unbent-semicolon-hermit.ngrok-free.dev' }])));
+  assert.ok(Object.values(clients).every(client => client.brokerOrigin === origin));
   const serverClients = Object.fromEntries(Object.entries(clients).map(([id,value]) => [id,{clientId:value.clientId,clientSecret:'fixture-server-secret',...(id==='discord'?{botToken:'fixture-bot'}:{})}]));
   const broker = createConnectionsOAuth({ origin, clients: serverClients, fetchImpl: async url => {
     if (String(url).endsWith('oauth2/@me')) return { ...reply({ application:{id:clients.discord.clientId},user:{id:'fixture-user'},scopes:['identify','guilds.members.read'] }), text:async()=>JSON.stringify({ application:{id:clients.discord.clientId},user:{id:'fixture-user'},scopes:['identify','guilds.members.read'] }) };

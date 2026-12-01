@@ -44,10 +44,11 @@ async function loadComposerModelItems() {
   }
   try {
     const result = await reachApi.listModels();
+    const names = new Map((result?.modelInfo || []).map(m => [m.id, m.name]).filter(([, n]) => n));
     const items = result?.ok ? (result.models || []).map(id => ({
-      kind: 'model', id, label: id, detail: `Model · ${result.connectionName || 'active connection'}`,
+      kind: 'model', id, label: names.get(id) || id, detail: `${id} · ${result.connectionName || 'active connection'}`,
       priority: 3,
-      data: { id }, insert: composerIntents.mentionInsert('model', id), search: `model:${id} ${id}`,
+      data: { id }, insert: composerIntents.mentionInsert('model', id), search: `model:${id} ${id} ${names.get(id) || ''}`,
     })) : [];
     const resultKey = (result?.connectionId || result?.endpoint)
       ? `${String(result?.connectionId || '')}|${String(result?.endpoint || '')}`

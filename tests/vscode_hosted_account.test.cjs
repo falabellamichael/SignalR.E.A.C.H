@@ -47,12 +47,12 @@ function fixture({ exchange, stored, write, request } = {}) {
 
 test('a fresh install can select REACH subscription without a discovery request or a saved credential', async () => {
   let requests=0,writes=0;
-  const host=createHostedAccount({defaultBaseUrl:'https://unbent-semicolon-hermit.ngrok-free.dev',
+  const host=createHostedAccount({defaultBaseUrl:require(path.join(extensionRoot,'connection.js')).DEFAULT_ACCOUNT_ORIGIN,
     secrets:{get:async()=>undefined,store:async()=>{writes++;},delete:async()=>{}},openExternal:async()=>true,
     fetchImpl:async()=>{requests++;throw new Error('No discovery before sign-in');}});
   await host.initialize();
   assert.equal(host.state().status,'disconnected');
-  assert.equal(host.state().baseUrl,'https://unbent-semicolon-hermit.ngrok-free.dev');
+  assert.equal(host.state().baseUrl,'https://192-102-139-28.sslip.io');
   assert.equal(host.connection().accessKey,'');
   assert.throws(()=>host.authorize(host.connection().endpoint),/Sign in/);
   assert.equal(requests,0);assert.equal(writes,0);
@@ -61,13 +61,22 @@ test('a fresh install can select REACH subscription without a discovery request 
 test('account service and browser links reject credential URLs and foreign origins', () => {
   assert.equal(serviceUrl(origin + '/'), origin);
   assert.equal(serviceUrl('http://127.0.0.1:1234'), 'http://127.0.0.1:1234');
-  for (const invalid of ['http://remote.example', 'https://user:secret@account.example', origin + '/v1', origin + '?token=secret', origin + '#secret']) {
+  assert.equal(serviceUrl(origin + '/v1/'), origin);
+  for (const invalid of ['http://remote.example', 'https://user:secret@account.example', origin + '/v1/chat', origin + '?token=secret', origin + '#secret']) {
     assert.throws(() => serviceUrl(invalid));
   }
   assert.equal(browserUrl(origin + '/wallet#flow=test', origin), origin + '/wallet#flow=test');
   for (const invalid of ['https://other.example/wallet', 'https://user:secret@account.example/wallet', 'javascript:alert(1)', 'file:///tmp/wallet']) {
     assert.throws(() => browserUrl(invalid, origin));
   }
+});
+
+test('a saved tunnel connection uses the new gateway and keeps the old credential out of requests', async () => {
+  const f = fixture({ stored: JSON.stringify({baseUrl:'https://unbent-semicolon-hermit.ngrok-free.dev', session:{accessToken:token, expiresAt:'2099-01-01T00:00:00Z'}}) });
+  await f.host.initialize();
+  assert.deepEqual(f.host.connection(), {endpoint:'https://192-102-139-28.sslip.io/v1', accessKey:''});
+  await f.host.refresh();
+  assert.deepEqual(f.calls.map(call => [call.url,call.options.headers.Authorization]), [['https://192-102-139-28.sslip.io/v1/account/config',undefined]]);
 });
 
 test('wallet login uses PKCE and secure storage while public state omits session credentials', async () => {

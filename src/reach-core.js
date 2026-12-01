@@ -7,7 +7,9 @@
 
     const RELAY = 'http://127.0.0.1:20777';
     const SUPERVISOR = 'http://127.0.0.1:20778';
-    const POINTER = 'https://gist.githubusercontent.com/falabellamichael/e261e0c31ad08c373bcd667b6982847a/raw/simple-reach-endpoint.txt';
+    const POINTER = RELAY + '/public-url';
+    const DEFAULT_PUBLIC_ORIGIN = 'https://192-102-139-28.sslip.io';
+    const RETIRED_PUBLIC_ORIGIN = 'https://unbent-semicolon-hermit.ngrok-free.dev';
     const REPO_URL = 'https://github.com/falabellamichael/SignalR.E.A.C.H';
     const API_BASE = '/api/extensions/rag-workspace';
     const POINTER_TTL_MS = 60000;
@@ -18,7 +20,7 @@
         local: null,            // relay /status snapshot (or null when offline)
         localAt: 0,
         localChecked: false,
-        pointerUrl: null,
+        pointerUrl: DEFAULT_PUBLIC_ORIGIN,
         pointerAt: 0,
         settings: null,         // relay /_reach/settings (masked)
         page: 'dashboard',
@@ -81,7 +83,7 @@
                 if (!res.ok || !data.ok) {
                     throw new Error(data.error || ('Start failed (HTTP ' + res.status + ')'));
                 }
-                return Promise.all([refreshLocal(), refreshPointer(true)]).then(() => data);
+                return refreshLocal().then(() => data);
             })
             .finally(() => { store.starting = null; });
         store.starting = request;
@@ -114,7 +116,7 @@
             if (!res.ok || !data.ok) {
                 throw new Error(data.error || ('Restart failed (HTTP ' + res.status + ')'));
             }
-            return Promise.all([refreshLocal(), refreshPointer(true)]).then(() => data);
+            return refreshLocal().then(() => data);
         }));
     }
 
@@ -125,6 +127,7 @@
                 return res.json();
             })
             .then(snap => {
+                rememberPublicUrl(snap.public_url);
                 store.localChecked = true;
                 store.local = snap;
                 store.localAt = Date.now();
@@ -137,22 +140,25 @@
             });
     }
 
+    function rememberPublicUrl(value) {
+        if (typeof value !== 'string') return store.pointerUrl;
+        let url;
+        try { url = new URL(value); } catch { return store.pointerUrl; }
+        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return store.pointerUrl;
+        const path = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '');
+        store.pointerUrl = url.origin === RETIRED_PUBLIC_ORIGIN ? DEFAULT_PUBLIC_ORIGIN : url.origin + path;
+        store.pointerAt = Date.now();
+        return store.pointerUrl;
+    }
+
     function refreshPointer(force) {
         const now = Date.now();
         if (!force && store.pointerUrl && now - store.pointerAt < POINTER_TTL_MS) {
             return Promise.resolve(store.pointerUrl);
         }
-        return fetchWithTimeout(POINTER, undefined, 8000)
-            .then(res => (res.ok ? res.text() : Promise.reject(new Error('HTTP ' + res.status))))
-            .then(text => {
-                const url = text.trim();
-                if (url && /^https:\/\//.test(url)) {
-                    store.pointerUrl = url;
-                    store.pointerAt = Date.now();
-                    return url;
-                }
-                return store.pointerUrl;
-            })
+        return fetchWithTimeout(POINTER, undefined, 4000)
+            .then(res => res.ok ? res.json() : null)
+            .then(data => rememberPublicUrl(data?.public_url))
             .catch(() => store.pointerUrl);
     }
 
@@ -272,6 +278,7 @@
     window.__reachCore = Object.freeze({
         RELAY: RELAY,
         POINTER: POINTER,
+        get publicBaseUrl() { return store.pointerUrl + '/v1'; },
         REPO_URL: REPO_URL,
         API_BASE: API_BASE,
         store: store,

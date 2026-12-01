@@ -32,6 +32,7 @@
 
 const crypto = require('node:crypto');
 const { normalizeCapabilities } = require('./provider-capabilities.cjs');
+const { migrateReachEndpoint } = require('./endpoint.cjs');
 
 /** Hard cap: a connection list is a handful of providers, not a data store. */
 const MAX_CONNECTIONS = 20;
@@ -102,8 +103,9 @@ function defaultName(endpoint) {
  */
 function sanitizeConnection(raw, index) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const endpoint = normalizeEndpoint(raw.endpoint);
-  const accessKey = clip(raw.accessKey, MAX_KEY_CHARS);
+  const savedEndpoint = normalizeEndpoint(raw.endpoint);
+  const endpoint = migrateReachEndpoint(savedEndpoint);
+  const accessKey = endpoint === savedEndpoint ? clip(raw.accessKey, MAX_KEY_CHARS) : '';
   const model = clip(raw.model, MAX_MODEL_CHARS).trim();
   // A connection with no endpoint cannot be used for anything, so drop it rather
   // than render an empty row the user has to delete.
@@ -111,7 +113,7 @@ function sanitizeConnection(raw, index) {
   const name = clip(raw.name, MAX_NAME_CHARS).trim() || defaultName(endpoint) || `${DEFAULT_NAME} ${index + 1}`;
   // A stored id wins; otherwise derive one from the endpoint so re-normalizing
   // the same object is stable (see derivedId).
-  const id = typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : derivedId(endpoint);
+  const id = typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : derivedId(savedEndpoint);
   // `enabled` membership in the team pool. Absent means enabled: connections
   // written before the pool existed must keep working, and a hand-edited file
   // that omits the field should not silently drop itself out of every team.
@@ -203,7 +205,7 @@ function normalizeSettings(settings) {
   if (!connections.some(c => c.id === activeId)) {
     // Prefer the legacy endpoint as the identity of "the one in use" when the
     // stored active id is stale, so an upgrade keeps the same provider selected.
-    const legacyEndpoint = normalizeEndpoint(src.endpoint);
+    const legacyEndpoint = migrateReachEndpoint(normalizeEndpoint(src.endpoint));
     const byEndpoint = legacyEndpoint ? connections.find(c => c.endpoint === legacyEndpoint) : null;
     activeId = byEndpoint ? byEndpoint.id : (connections[0] ? connections[0].id : '');
     if (typeof src.activeConnection === 'string' && src.activeConnection && activeId !== src.activeConnection) {

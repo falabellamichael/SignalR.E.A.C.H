@@ -21,6 +21,7 @@
   "build": {
     "appId": "com.signalreach.tray",
     "productName": "SignalREACH",
+    "asarUnpack": ["native-model-key.ps1"],
     "files": [
       "main.js",
       "endpoint.js",

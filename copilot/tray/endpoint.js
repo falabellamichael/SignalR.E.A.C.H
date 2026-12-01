@@ -7,7 +7,10 @@ const path = require('node:path');
 const { credentialOrigin, validKey } = require('./model-credentials');
 
 const DEFAULT_POINTER = 'https://gist.githubusercontent.com/falabellamichael/e261e0c31ad08c373bcd667b6982847a/raw/simple-reach-endpoint.txt';
-const DEFAULTS = { provider: 'endpoint', endpoint: DEFAULT_POINTER, model: '' };
+const REACH_ORIGIN = 'https://192-102-139-28.sslip.io';
+const REACH_ENDPOINT = REACH_ORIGIN + '/v1';
+const LEGACY_ORIGIN = 'https://unbent-semicolon-hermit.ngrok-free.dev';
+const DEFAULTS = { provider: 'endpoint', endpoint: REACH_ENDPOINT, model: '' };
 const MODEL_POLL_INTERVAL_MS = 300000;
 
 function endpointUrl(value) {
@@ -19,7 +22,15 @@ function endpointUrl(value) {
     return url;
 }
 
-function request(url, { body, timeout = 0, redirects = 3, authorization = null, authOrigin = null, onResponse = null } = {}) {
+function reachChatHeaders(url, key) {
+    if (!key) return {};
+    if (!validKey(key) || url.href !== REACH_ENDPOINT + '/chat/completions') {
+        throw new Error('The REACH chat key requires the hosted chat endpoint.');
+    }
+    return { Authorization: 'Bearer ' + key };
+}
+
+function request(url, { body, timeout = 0, redirects = 3, authorization = null, authOrigin = null, onResponse = null, reachChatKey = null } = {}) {
     url = endpointUrl(url);
     if (authorization && (!validKey(authorization) || url.protocol !== 'https:'
             || url.origin !== credentialOrigin(authOrigin) || body !== undefined
@@ -32,13 +43,14 @@ function request(url, { body, timeout = 0, redirects = 3, authorization = null, 
         const req = transport.request(url, {
             method: payload === null ? 'GET' : 'POST',
             headers: { Accept: 'application/json, text/plain', 'ngrok-skip-browser-warning': 'true',
+                ...reachChatHeaders(url, reachChatKey),
                 ...(authorization ? { Authorization: 'Bearer ' + authorization } : {}),
                 ...(payload === null ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }) }
         }, res => {
             if (onResponse) onResponse(res.statusCode);
             if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
                 res.resume();
-                if (authorization) return reject(new Error('Authenticated model discovery redirects are blocked.'));
+                if (authorization || reachChatKey) return reject(new Error('Authenticated endpoint redirects are blocked.'));
                 if (payload !== null || redirects <= 0) return reject(new Error('Unexpected endpoint redirect.'));
                 resolve(request(new URL(res.headers.location, url), { timeout, redirects: redirects - 1 }));
                 return;
@@ -55,7 +67,7 @@ function request(url, { body, timeout = 0, redirects = 3, authorization = null, 
                 const text = Buffer.concat(chunks).toString('utf8');
                 if (res.statusCode < 200 || res.statusCode >= 300) {
                     let detail = '';
-                    if (!authorization) { try { const data = JSON.parse(text); detail = data.error?.message || data.detail || ''; } catch (_) {} }
+                    if (!authorization && !reachChatKey) { try { const data = JSON.parse(text); detail = data.error?.message || data.detail || ''; } catch (_) {} }
                     const error = new Error(`Endpoint returned HTTP ${res.statusCode}${detail ? ': ' + String(detail).slice(0, 240) : ''}`);
                     error.statusCode = res.statusCode;
                     reject(error);
@@ -77,7 +89,7 @@ function request(url, { body, timeout = 0, redirects = 3, authorization = null, 
  * forwarded through onDelta as they arrive and the accumulated text is the
  * resolved value. A non-SSE (JSON) response is still accepted and unwrapped,
  * so an endpoint that ignores stream:true never looks like a hang. */
-function requestStream(url, body, onDelta, { redirects = 3 } = {}) {
+function requestStream(url, body, onDelta, { redirects = 3, reachChatKey = null } = {}) {
     url = endpointUrl(url);
     return new Promise((resolve, reject) => {
         const payload = JSON.stringify(body);
@@ -85,16 +97,19 @@ function requestStream(url, body, onDelta, { redirects = 3 } = {}) {
         const req = transport.request(url, {
             method: 'POST',
             headers: { Accept: 'text/event-stream, application/json',
+                ...reachChatHeaders(url, reachChatKey),
                 'ngrok-skip-browser-warning': 'true',
                 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
         }, res => {
             if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
                 res.resume();
+                if (reachChatKey) return reject(new Error('Authenticated endpoint redirects are blocked.'));
                 if (redirects <= 0) return reject(new Error('Unexpected endpoint redirect.'));
                 resolve(requestStream(new URL(res.headers.location, url), body, onDelta, { redirects: redirects - 1 }));
                 return;
             }
             if (res.statusCode < 200 || res.statusCode >= 300) {
+                if (reachChatKey) { res.resume(); return reject(new Error(`Endpoint returned HTTP ${res.statusCode}`)); }
                 const chunks = [];
                 res.on('data', c => chunks.push(c));
                 res.on('end', () => {
@@ -184,7 +199,7 @@ function normalizeSystemMessages(messages) {
         : rest;
 }
 
-function createEndpointClient(settingsPath, { modelCredentials = null,
+function createEndpointClient(settingsPath, { modelCredentials = null, reachCredentials = null, env = process.env,
         clock = { now: () => Date.now(), setTimeout, clearTimeout } } = {}) {
     let settings = { ...DEFAULTS };
     try {
@@ -204,6 +219,12 @@ function createEndpointClient(settingsPath, { modelCredentials = null,
     let pollingToken = 0;
 
     const discoveryKey = config => generation + '\0' + endpointUrl(config.endpoint).toString();
+    async function hostedKey(base) {
+        if (base !== REACH_ENDPOINT) return null;
+        const configuredBase = (env.REACH_BASE_URL || '').trim().replace(/\/+$/, '');
+        if ((configuredBase === REACH_ENDPOINT || configuredBase === REACH_ORIGIN) && validKey(env.REACH_KEY)) return env.REACH_KEY;
+        return reachCredentials?.forOrigin(REACH_ORIGIN);
+    }
     function cancelPollingTimer() {
         pollingToken += 1;
         if (pollingTimer !== null) clock.clearTimeout(pollingTimer);
@@ -277,8 +298,10 @@ function createEndpointClient(settingsPath, { modelCredentials = null,
     }
 
     function validate(value) {
-        if (!['endpoint', 'copilot', 'chatgpt', 'codegpt', 'gemini'].includes(value.provider)) throw new Error('Choose Free endpoints, Microsoft 365 Copilot, ChatGPT, CodeGPT economy models, or Gemini.');
-        const endpoint = endpointUrl(value.endpoint || DEFAULT_POINTER).toString();
+        if (!['endpoint', 'copilot', 'chatgpt', 'codegpt', 'gemini'].includes(value.provider)) throw new Error('Choose a model endpoint, Microsoft 365 Copilot, ChatGPT, CodeGPT economy models, or Gemini.');
+        const url = endpointUrl(value.endpoint || REACH_ENDPOINT);
+        const legacy = url.href.replace(/\/+$/, '').replace(/\/v1$/, '');
+        const endpoint = legacy === DEFAULT_POINTER || legacy === LEGACY_ORIGIN ? REACH_ENDPOINT : url.href;
         return { provider: value.provider, endpoint, model: String(value.model || '').trim().slice(0, 200) };
     }
     function getSettings() { return { ...settings }; }
@@ -312,7 +335,10 @@ function createEndpointClient(settingsPath, { modelCredentials = null,
         const promise = (async () => {
             const url = await modelUrl(config);
             const base = url.toString().replace(/\/$/, '');
-            let authorization = modelCredentials ? await modelCredentials.forOrigin(url.origin) : null;
+            let authorization = await hostedKey(base);
+            if (!authorization && (base !== REACH_ENDPOINT || modelCredentials?.status().origin === REACH_ORIGIN)) {
+                authorization = await modelCredentials?.forOrigin(url.origin);
+            }
             let data;
             try {
                 const response = await request(base + '/models', { timeout: 15000,
@@ -321,6 +347,11 @@ function createEndpointClient(settingsPath, { modelCredentials = null,
                 catch (_) { throw new Error('The endpoint returned invalid model metadata.'); }
                 // An upstream must not reflect a supplied credential into UI metadata.
                 if (authorization && (response.includes(authorization) || JSON.stringify(data).includes(JSON.stringify(authorization).slice(1, -1)))) throw new Error('The endpoint returned unsafe model metadata.');
+            } catch (error) {
+                if (base === REACH_ENDPOINT && error.statusCode === 401) {
+                    error.message = 'REACH requires a valid API key. Choose “Set REACH API key” in the tray menu.';
+                }
+                throw error;
             } finally { authorization = null; }
             const models = [...new Set((data.data || []).map(m => m?.id).filter(id => typeof id === 'string' && id))];
             if (!models.length) throw new Error('This endpoint returned no models.');
@@ -348,17 +379,19 @@ function createEndpointClient(settingsPath, { modelCredentials = null,
         // One leading system message, whatever the caller stacked. Both the
         // streaming and the single-shot request go out normalized.
         const wireMessages = normalizeSystemMessages(messages);
+        const reachChatKey = await hostedKey(base);
+        if (base === REACH_ENDPOINT && !reachChatKey) throw new Error('Choose “Set REACH API key” in the tray menu to use hosted chat.');
         // No timeout: this is a model reply, not a metadata probe. With an
         // onDelta callback the reply streams: each content delta is forwarded
         // while the endpoint generates it.
         if (typeof onDelta === 'function') {
             const streamed = await requestStream(base + '/chat/completions',
-                { model, messages: wireMessages, stream: true }, onDelta);
+                { model, messages: wireMessages, stream: true }, onDelta, { reachChatKey });
             if (typeof streamed !== 'string' || !streamed.trim()) throw new Error('The endpoint returned an empty reply.');
             return streamed;
         }
         const data = JSON.parse(await request(base + '/chat/completions', {
-            body: { model, messages: wireMessages, stream: false }
+            body: { model, messages: wireMessages, stream: false }, reachChatKey
         }));
         const content = data.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || !content.trim()) throw new Error('The endpoint returned an empty reply.');
@@ -368,4 +401,4 @@ function createEndpointClient(settingsPath, { modelCredentials = null,
         startPolling, stopPolling, resumePolling };
 }
 
-module.exports = { createEndpointClient, endpointUrl, request, DEFAULT_POINTER, normalizeSystemMessages, MODEL_POLL_INTERVAL_MS };
+module.exports = { createEndpointClient, endpointUrl, request, DEFAULT_POINTER, REACH_ORIGIN, normalizeSystemMessages, MODEL_POLL_INTERVAL_MS };

@@ -383,9 +383,10 @@
       const res = await window.reach.listModels(target);
       if (!res.ok) { setStatus(res.err || 'Could not list models.', 'bad'); return; }
       const models = res.models || [];
+      const names = new Map((res.modelInfo || []).map(m => [m.id, m.name]).filter(([, n]) => n));
       if (els.modelList) {
         els.modelList.textContent = '';
-        for (const m of models) els.modelList.appendChild(new Option(m, m));
+        for (const m of models) els.modelList.appendChild(new Option(names.get(m) || m, m));
       }
       if (els.model) {
         els.model.readOnly = false;

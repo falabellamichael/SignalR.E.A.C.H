@@ -8,7 +8,7 @@ MODELS = [
     ('BGE M3 Embedding (PetPigFarm)', 'Embeddings', 'bge-m3'),
     ('BGE Reranker v2 M3 (PetPigFarm)', 'Reranking', 'bge-reranker-v2-m3'),
     ('Inkling 2 Mini (Hermes)', 'Chat', 'inkling-2-mini'),
-    ('Edge0 120B (Hermes)', 'Chat', 'edge0-120b'),
+    ('Nemotron 3.5 Bolt 74B (Hermes)', 'Chat', 'edge0-120b'),
 ]
 
 # Scores transcribed from the user-supplied Liquid AI comparison image.

@@ -36,7 +36,7 @@ const timeout = setTimeout(() => { console.error('Account UI timed out'); app.ex
   assert.equal(await run("document.querySelectorAll('#home-account-service').length"), 1);
   assert.equal(await run("document.querySelector('#account-menu-panel-account').contains(document.querySelector('#home-account-service'))"), true);
   assert.equal(await run("document.querySelector('#home-account-connect').disabled"), true);
-  assert.equal(await run("document.querySelector('#home-account-service').value"), 'https://unbent-semicolon-hermit.ngrok-free.dev');
+  assert.equal(await run("document.querySelector('#home-account-service').value"), 'https://192-102-139-28.sslip.io');
   const account = { status: 'connected', baseUrl: 'https://fixture.invalid', connectionId: 'reach_hosted', secureStorageAvailable: true,
     account: { id: 'fixture', walletAddress: '0x0000000000000000000000000000000000000001', plan: { name: 'Professional', status: 'active' },
       allowedModels: [{ id: 'CodeGPT test model', name: 'CodeGPT test model' }, { id: 'Free endpoint test model', name: 'Free endpoint test model' }],

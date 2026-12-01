@@ -49,6 +49,22 @@ test('the legacy endpoint/accessKey/model fields project the ACTIVE connection',
   assert.equal(back.settings.model, LEGACY.model);
 });
 
+test('retired hosted URLs keep the active connection and model, and require a key for the new origin', () => {
+  for (const endpoint of ['https://unbent-semicolon-hermit.ngrok-free.dev/v1/', 'https://gist.githubusercontent.com/falabellamichael/e261e0c31ad08c373bcd667b6982847a/raw/simple-reach-endpoint.txt']) {
+    const saved = { endpoint, connections: [
+      {id:'custom',endpoint:'https://custom.example/v1',accessKey:'custom-key'},
+      {id:'hosted',endpoint,accessKey:'old-key',model:'my-model'}
+    ]};
+    const {settings} = C.normalizeSettings(saved);
+    assert.equal(settings.activeConnection, 'hosted');
+    assert.equal(settings.endpoint, 'https://192-102-139-28.sslip.io/v1');
+    assert.equal(settings.accessKey, '');
+    assert.equal(settings.model, 'my-model');
+    assert.equal(settings.connections[0].accessKey, 'custom-key');
+    assert.deepEqual(C.normalizeSettings(settings).settings, settings);
+  }
+});
+
 test('normalize is idempotent and does not mutate its input', () => {
   const input = JSON.parse(JSON.stringify(LEGACY));
   const first = C.normalizeSettings(input).settings;

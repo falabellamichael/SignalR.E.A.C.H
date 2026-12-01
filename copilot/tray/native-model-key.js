@@ -6,15 +6,16 @@ const path = require('node:path');
 const { credentialOrigin, validKey } = require('./model-credentials');
 
 let pending = null;
-function promptForModelKey(origin) {
+function promptForModelKey(origin, hostedChat = false) {
     origin = credentialOrigin(origin);
     if (process.platform !== 'win32') return Promise.reject(new Error('Native Windows key entry is unavailable on this platform.'));
-    if (pending) return pending;
+    if (pending) return Promise.reject(new Error('A key-entry window is already open.'));
     pending = new Promise((resolve, reject) => {
         const pipeName = 'signalreach-model-key-' + crypto.randomUUID();
         const executable = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+        const scriptDir = __dirname.endsWith(path.sep + 'app.asar') ? __dirname + '.unpacked' : __dirname;
         const child = spawn(executable, ['-NoProfile', '-NonInteractive', '-STA', '-File',
-            path.join(__dirname, 'native-model-key.ps1'), '-Origin', origin, '-PipeName', pipeName],
+            path.join(scriptDir, 'native-model-key.ps1'), '-Origin', origin, '-PipeName', pipeName, ...(hostedChat ? ['-HostedChat'] : [])],
         { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
         let socket = null;
         let readiness = '';

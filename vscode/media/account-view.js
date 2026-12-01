@@ -146,8 +146,7 @@
         if (paypal) button(body, 'account-topup-paypal', 'Add credit with PayPal', 'paypalTopup', false, () => topUp.value.trim());
       }
     }
-    const defaultServiceOrigin = 'https://unbent-semicolon-hermit.ngrok-free.dev';
-    const url = field('account-service', 'Account service URL', 'url', state.baseUrl || defaultServiceOrigin, defaultServiceOrigin);
+    const url = field('account-service', 'Account service URL', 'url', state.baseUrl || '', 'HTTPS service URL');
     button(body, 'account-save', 'Save account service', 'configure', connecting, () => url.value.trim());
     if (state.secureStorageAvailable === false) paragraph('VS Code secure credential storage is unavailable.', 'account-error');
   }

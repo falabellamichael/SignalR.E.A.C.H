@@ -621,12 +621,9 @@ reply stays chat content. That is a safety property, not a formatting detail.
 
 ## Desktop tray: macOS, Windows, and Linux
 
-The tray and VS Code extension both offer **Free endpoints** and **Microsoft 365 Copilot**.
-Free endpoints follow the published URL pointer and load the available models. In the tray,
-open **Controls** to set another endpoint. In VS Code, **Settings** keeps the original
-**Free endpoints** URL locked; use **+** to add URLs and **−** to remove them.
-Added URLs appear under **Other providers** in the provider selector. Selecting one
-loads its own models and routes chat to that endpoint.
+The hosted REACH API is at `https://192-102-139-28.sslip.io/v1`. In the Windows tray menu, choose **Set REACH API key** to authorize model discovery and chat. On macOS and Linux, launch the tray with `REACH_BASE_URL` set to that address and `REACH_KEY` set to your REACH API key. The tray’s **Controls** also accepts custom endpoints.
+
+In the VS Code extension, sign in to **REACH subscription** to load your hosted models. In **Settings**, use **+** to add a custom URL. Select it under **Other providers** to load its models and use it for chat.
 
 Each VS Code endpoint has a key button on its left. Click it to show or hide that
 endpoint's access-key field. Keys save independently; changing an endpoint URL does

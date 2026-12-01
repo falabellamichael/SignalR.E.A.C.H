@@ -1,8 +1,12 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { appendFile } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MAX_STREAM_BYTES, replayBody, streamRecord } from './stream-replay.mjs';
 import { modelUsdPricing, requestReplay } from './store.mjs';
-import { gpuBridge, hostedGpuModel, requestCapabilities, strataQwen } from './gpu-bridge.mjs';
+import { gpuBridge, hostedGpuModel, requestCapabilities, strataQwen, bridgeInkling, bridgeEdge0, bridgeLfm, bridgeContextWindow } from './gpu-bridge.mjs';
+import { compressRequest, estimateTokens } from './context-compressor.mjs';
 import { compatibleGemmaTools } from './gemma-tools.mjs';
 import { codegptDirect } from './codegpt-direct.mjs';
 
@@ -16,6 +20,15 @@ const FIELDS = new Set(['model', 'messages', 'stream', 'stream_options', 'max_to
   'response_format']);
 const REQUEST_FIELDS = new Set(['model', 'messages', 'stream', 'max_tokens', 'max_completion_tokens']);
 const GPU_REQUEST_FIELDS = new Set([...REQUEST_FIELDS, 'tools', 'tool_choice', 'parallel_tool_calls']);
+const LIVE_MODEL_REFRESH_MS = 30000;
+
+// One JSONL line per chat-completion request — model, sizes, compression,
+// outcome, latency. No message content or account data; this is the
+// request-side trace for diagnosing gateway behavior on live traffic.
+const GATEWAY_LOG_PATH = join(dirname(fileURLToPath(import.meta.url)), '.gateway-log.jsonl');
+const logRequest = entry => {
+  try { appendFile(GATEWAY_LOG_PATH, JSON.stringify(entry) + '\n', () => {}); } catch { /* logging must never fail a request */ }
+};
 
 function inferenceRequest(body, routes, operation) {
   if (!plain(body) || Buffer.byteLength(JSON.stringify(body)) > MAX_BODY)
@@ -184,7 +197,8 @@ function completionRequest(body, routes) {
   if (!plain(body) || Buffer.byteLength(JSON.stringify(body)) > MAX_BODY) fail(400, 'invalid_request', 'Invalid completion request.');
   const route = routes.get(body.model);
   const omni = route?.access === 'requests' && route.bridge.model === 'LiquidAI/LFM3-Omni-2B';
-  const unsupported = Object.keys(body).filter(k => !FIELDS.has(k) && !(omni && k === 'reasoning_effort'));
+  const inkling = route?.access === 'requests' && bridgeInkling(route.bridge?.model);
+  const unsupported = Object.keys(body).filter(k => !FIELDS.has(k) && !((omni || inkling) && k === 'reasoning_effort'));
   if (unsupported.length) fail(400, 'unsupported_field', `This request includes unsupported field${unsupported.length === 1 ? '' : 's'}: ${unsupported.join(', ')}.`);
   if (!route || route.metered !== true) fail(404, 'model_unavailable', 'This model is not available for metered access.');
   if (route.access === 'requests') return gpuRequest(body, route);
@@ -253,6 +267,42 @@ function gpuRequest(body, route) {
   // SimpleRAG sends sampling controls in its OpenAI-compatible requests.
   // The native Qwen and Omni Strata routes implement these controls.
   const sampling = {};
+  const loom = bridgeInkling(route.bridge.model);
+  if (loom || bridgeEdge0(route.bridge.model)) {
+    if (loom && format !== undefined) fail(400, 'unsupported_field', 'Inkling does not support response_format.');
+    if (Object.hasOwn(textBody, 'stream_options')) {
+      const options = textBody.stream_options;
+      if (!plain(options) || Object.keys(options).some(key => key !== 'include_usage')
+        || (Object.hasOwn(options, 'include_usage') && typeof options.include_usage !== 'boolean'))
+        fail(400, 'invalid_stream_options', 'Only include_usage is supported.');
+      delete textBody.stream_options;
+    }
+    for (const [field, min, max] of [['temperature', 0, 2], ['top_p', 0, 1],
+      ['frequency_penalty', -2, 2], ['presence_penalty', -2, 2]]) {
+      if (!Object.hasOwn(textBody, field)) continue;
+      const value = textBody[field];
+      if (!Number.isFinite(value) || value < min || value > max)
+        fail(400, 'invalid_parameter', `Invalid ${field}.`);
+      delete textBody[field];
+      // Loom accepts the penalty fields only at their zero default.
+      if (loom && (field === 'frequency_penalty' || field === 'presence_penalty')) {
+        if (value !== 0) fail(400, 'invalid_parameter', `${field} must use its default value.`);
+        continue;
+      }
+      sampling[field] = value;
+    }
+    if (Object.hasOwn(textBody, 'seed')) {
+      if (!Number.isSafeInteger(textBody.seed)) fail(400, 'invalid_parameter', 'Invalid seed.');
+      sampling.seed = textBody.seed;
+      delete textBody.seed;
+    }
+    if (loom && Object.hasOwn(textBody, 'reasoning_effort')) {
+      if (!['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(textBody.reasoning_effort))
+        fail(400, 'invalid_parameter', 'Invalid reasoning_effort.');
+      sampling.reasoning_effort = textBody.reasoning_effort;
+      delete textBody.reasoning_effort;
+    }
+  }
   if (strataQwen(route.bridge.model) || route.bridge.model === 'LiquidAI/LFM3-Omni-2B') {
     if (Object.hasOwn(textBody, 'stream_options')) {
       const options = textBody.stream_options;
@@ -271,6 +321,33 @@ function gpuRequest(body, route) {
       delete textBody[field];
     }
   }
+  if ((loom || bridgeEdge0(route.bridge.model)) && Array.isArray(textBody.messages)) {
+    // Clients echo the provider's own reasoning metadata back in assistant
+    // history. It is not part of the request contract; drop it before the
+    // strict message-field check runs.
+    textBody.messages = textBody.messages.map(message => {
+      if (!plain(message) || message.role !== 'assistant') return message;
+      const { reasoning, reasoning_content, refusal, ...visible } = message;
+      return visible.tool_calls === undefined && visible.content == null ? { ...visible, content: '' } : visible;
+    });
+    if (loom) {
+      // Loom's policy sees one message at a time: every tool result must
+      // carry the function name itself, not just the tool_call_id.
+      const callNames = new Map();
+      for (const message of textBody.messages) {
+        if (plain(message) && message.role === 'assistant' && Array.isArray(message.tool_calls))
+          for (const call of message.tool_calls)
+            if (plain(call) && typeof call.id === 'string' && plain(call.function) && typeof call.function.name === 'string')
+              callNames.set(call.id, call.function.name);
+      }
+      textBody.messages = textBody.messages.map(message => {
+        if (!plain(message) || message.role !== 'tool' || typeof message.name === 'string') return message;
+        const name = callNames.get(message.tool_call_id);
+        if (name === undefined) fail(400, 'invalid_messages', 'Inkling needs a name on each tool result; no assistant tool_call with that tool_call_id was found.');
+        return { ...message, name };
+      });
+    }
+  }
   const result = bridgeRequest(textBody, route);
   if (Object.keys(sampling).length) {
     result.fingerprint = createHash('sha256').update(result.fingerprint).update(canonical(sampling)).digest('hex');
@@ -286,6 +363,9 @@ function gpuRequest(body, route) {
   const generation = gpuBridge(route.bridge).generation;
   result.payload = { ...result.payload, ...(output === undefined ? {} : { max_tokens: output }),
     ...generation, ...sampling };
+  // Usage feeds metering and the tokens/second footer; Loom only emits it on request.
+  if (bridgeInkling(route.bridge.model) && result.payload.stream === true)
+    result.payload.stream_options = { include_usage: true };
   if (route.bridge.model === 'google/gemma-4-12B-it-qat-q4_0-unquantized' && result.payload.tools !== undefined) {
     result.payload.tools = compatibleGemmaTools(result.payload.tools);
   }
@@ -327,6 +407,33 @@ function gpuRequest(body, route) {
   return result;
 }
 
+// Only inline image bytes enter the operator's GPU network. Text routes still use the string contract.
+function validateImageMessages(messages, route) {
+  let count = 0;
+  let bytes = 0;
+  for (const message of messages) {
+    if (!Array.isArray(message?.content)) continue;
+    if (message.role !== 'user' || !requestCapabilities(route).vision) {
+      fail(400, 'text_only', 'This model and message role require text content.');
+    }
+    let includesImage = false;
+    for (const part of message.content) {
+      if (plain(part) && part.type === 'text' && typeof part.text === 'string' && Object.keys(part).length === 2) continue;
+      if (!plain(part) || part.type !== 'image_url' || Object.keys(part).length !== 2
+          || !plain(part.image_url) || Object.keys(part.image_url).length !== 1 || typeof part.image_url.url !== 'string') {
+        fail(400, 'invalid_image', 'Supply text and inline image_url parts.');
+      }
+      const match = /^data:image\/(?:png|jpeg|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(part.image_url.url);
+      if (!match || match[1].length % 4 !== 0) fail(400, 'invalid_image', 'Supply a base64 PNG, JPEG, GIF or WebP data URL.');
+      bytes += Buffer.byteLength(match[1], 'base64');
+      if (++count > 4 || bytes > 10 * 1024 * 1024) fail(400, 'image_limit', 'Send up to four images totaling at most 10 MiB.');
+      includesImage = true;
+    }
+    if (!includesImage) fail(400, 'invalid_messages', 'Use a string for a text-only message.');
+  }
+  return count > 0;
+}
+
 function bridgeRequest(body, route) {
   const nativeTools = !!gpuBridge(route.bridge);
   const fields = nativeTools ? GPU_REQUEST_FIELDS : REQUEST_FIELDS;
@@ -337,9 +444,10 @@ function bridgeRequest(body, route) {
   }
   const roles = route.bridge.kind === 'codegpt' ? ['system', 'user', 'assistant'] : ['system', 'developer', 'user', 'assistant', ...(nativeTools ? ['tool'] : [])];
   const messageFields = nativeTools ? ['role', 'content', 'name', 'tool_calls', 'tool_call_id'] : ['role', 'content'];
+  const hasImages = Array.isArray(body.messages) && validateImageMessages(body.messages, route);
   if (!Array.isArray(body.messages) || body.messages.length < 1
     || body.messages.some(message => !plain(message) || !roles.includes(message.role)
-      || (typeof message.content !== 'string' && !(nativeTools && message.role === 'assistant'
+      || (typeof message.content !== 'string' && !Array.isArray(message.content) && !(nativeTools && message.role === 'assistant'
         && message.content == null && Array.isArray(message.tool_calls) && message.tool_calls.length))
       || Object.keys(message).some(key => !messageFields.includes(key))
       || (message.name !== undefined && typeof message.name !== 'string')
@@ -349,7 +457,7 @@ function bridgeRequest(body, route) {
           || typeof call.function.name !== 'string' || !call.function.name || typeof call.function.arguments !== 'string')))
       || (message.role === 'tool' && (typeof message.tool_call_id !== 'string' || !message.tool_call_id))
       || (message.tool_call_id !== undefined && message.role !== 'tool'))
-    || !body.messages.some(message => typeof message.content === 'string' && message.content.trim())) {
+    || (!hasImages && !body.messages.some(message => typeof message.content === 'string' && message.content.trim()))) {
     fail(400, 'text_only', nativeTools ? 'Supply text messages, assistant function calls, and tool results with tool_call_id.'
       : 'Subscription bridges accept text messages only, without tools or hosted actions.');
   }
@@ -394,13 +502,60 @@ function bridgeRequest(body, route) {
  * Store operations may be asynchronous, and must be durable, atomic, and scoped by account ID.
  * `metered:true` is an operator qualification, never a user-controlled flag.
  */
-export function createModelGateway({ store, models = [], upstreamUrl, upstreamKey, subscription,
+export function createModelGateway({ store, models = [], upstreamUrl, upstreamKey, cohereKey, subscription,
   fetchImpl = globalThis.fetch, timeoutMs, maxConcurrency = 6 }) {
   // Subscription request deadlines belong to the caller. A positive explicit
   // operator timeout remains supported; client disconnect always cancels.
   const requestTimeoutMs = timeoutMs ?? 0;
   timeoutMs ??= 120_000;
   let routes = configureModels(models);
+  const liveModels = new Map();
+  let liveModelsCheckedAt = 0;
+  let liveModelsRefresh;
+  const refreshLiveModels = () => {
+    if (Date.now() - liveModelsCheckedAt < LIVE_MODEL_REFRESH_MS) return Promise.resolve();
+    if (liveModelsRefresh) return liveModelsRefresh;
+    liveModelsCheckedAt = Date.now();
+    liveModelsRefresh = (async () => {
+      const probes = new Map();
+      for (const route of routes.values()) {
+        if (route.access !== 'requests') continue;
+        const bridge = gpuBridge(route.bridge);
+        if (!bridge?.url || bridge.decision || bridge.operation) continue;
+        try {
+          const url = new URL(bridge.url);
+          if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+            || url.pathname !== '/v1/chat/completions') continue;
+          url.pathname = '/v1/models';
+          url.search = '';
+          url.hash = '';
+          const target = url.toString();
+          probes.set(target, [...(probes.get(target) || []), route.id]);
+        } catch { /* Ignore invalid operator bridge URLs. */ }
+      }
+      await Promise.all([...probes].map(async ([url, routeIds]) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1500);
+        try {
+          const response = await fetchImpl(url, { method: 'GET',
+            headers: { 'cache-control': 'no-store' }, signal: controller.signal });
+          if (!response.ok) return;
+          const listing = JSON.parse(await boundedText(response, 65536));
+          if (!Array.isArray(listing?.data)) return;
+          for (const routeId of routeIds) {
+            const configuredId = routes.get(routeId)?.bridge?.model;
+            const model = (bridgeLfm(configuredId) ? listing.data.find(entry => entry?.id === configuredId) : undefined) ?? listing.data[0];
+            if (typeof model?.id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(model.id)) continue;
+            const contextWindow = [model.max_model_len, model.context_length, model.max_context_length, model.meta?.n_ctx]
+              .find(value => integer(value, 1, 10_000_000));
+            liveModels.set(routeId, { id: model.id, contextWindow });
+          }
+        } catch { /* A bridge probe must never hide the static catalog. */ }
+        finally { clearTimeout(timer); }
+      }));
+    })().finally(() => { liveModelsRefresh = undefined; });
+    return liveModelsRefresh;
+  };
   const requestRoutes = [...routes.values()].some(route => route.access === 'requests');
   if (requestRoutes && (!plain(subscription) || !plain(subscription.basic)
     || !integer(subscription.basic.includedRequests, 1, Number.MAX_SAFE_INTEGER)
@@ -424,16 +579,27 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
   const eligible = account => new Set((account.allowedModels || []).map(m => typeof m === 'string' ? m : m.id));
   const catalog = account => ({ object: 'list', data: [...routes.values()]
     .filter(m => m.metered === true && eligible(account).has(m.id))
-    .map(m => ({ id: m.id, object: 'model', created: 0, owned_by: 'reach', name: m.name || m.id, provider: m.provider,
-      ...(m.access === 'requests' ? { access: 'requests', capabilities: requestCapabilities(m),
-        ...(m.maxInputBytes === undefined ? {} : { max_input_bytes: m.maxInputBytes, input_limit_scope: 'messages' }),
-        pricing: account.requestAllowance?.unlimited === true ? { unit:'request',unlimited:true,includedRequests:null,usdMicrosPerRequest:0 } : { unit: 'request', includedRequests: subscription.basic.includedRequests,
-        usdMicrosPerRequest: subscription.overageUsdMicrosPerRequest } } : m.pricing ? { pricing: m.pricing } : {}) })) });
+    .map(m => {
+      const live = liveModels.get(m.id);
+      const name = live?.id && live.id !== m.bridge?.model
+        ? `${live.id}${m.provider ? ` (${m.provider})` : ''}` : m.name || m.id;
+      const capabilities = m.access === 'requests'
+        ? { ...requestCapabilities(m),
+          ...(bridgeLfm(m.bridge?.model) && live && live.id !== m.bridge.model ? { vision: false } : {}),
+          ...(live?.contextWindow === undefined ? {} : { context_window: live.contextWindow }) }
+        : undefined;
+      return { id: m.id, object: 'model', created: 0, owned_by: 'reach', name, provider: m.provider,
+        ...(m.access === 'requests' ? { access: 'requests', capabilities,
+          ...(m.maxInputBytes === undefined ? {} : { max_input_bytes: m.maxInputBytes, input_limit_scope: 'messages' }),
+          pricing: account.requestAllowance?.unlimited === true ? { unit:'request',unlimited:true,includedRequests:null,usdMicrosPerRequest:0 } : { unit: 'request', includedRequests: subscription.basic.includedRequests,
+          usdMicrosPerRequest: subscription.overageUsdMicrosPerRequest } } : m.pricing ? { pricing: m.pricing } : {}) };
+    }) });
 
   async function handle(req, res, account, body) {
     const requestUrl = new URL(req.url, 'http://gateway.invalid');
     const pathname = requestUrl.pathname;
     if (req.method === 'GET' && pathname === '/v1/models') {
+      try { await refreshLiveModels(); } catch { /* Live bridge metadata is advisory only. */ }
       const listing = catalog(account);
       // Older Lemonade Mobile builds require downloaded=true to list a model.
       if (requestUrl.searchParams.get('show_all') === 'true') {
@@ -458,6 +624,8 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
     let counted = false;
     let requestMode = false;
     let settlementAttempted = false;
+    const requestStart = Date.now();
+    const logInfo = {};
     const controller = new AbortController();
     let timer;
     const cancel = () => { if (!res.writableEnded) controller.abort(); };
@@ -479,6 +647,11 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
       const requestId = req.headers['idempotency-key'] ?? randomUUID();
       if (typeof requestId !== 'string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(requestId)) fail(400, 'invalid_request_id', 'Invalid Idempotency-Key.');
       res.setHeader('x-request-id', requestId);
+      Object.assign(logInfo, {
+        model: route.id, req: requestId, stream: payload.stream === true,
+        msgs: Array.isArray(payload.messages) ? payload.messages.length : 0,
+        tools: Array.isArray(payload.tools) ? payload.tools.length : 0,
+      });
       reservation = requestMode
         ? await store.reserveRequest(account.id ?? account.accountId, requestId, route.id, fingerprint)
         : route.pricing
@@ -503,19 +676,80 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
       active += 1;
       counted = true;
       dispatched = true;
-      const liveStrata = requestMode && !decision && !operation && payload.stream && strataQwen(route.bridge.model);
+      // Gateway-side context compression. Runs after the hold and capacity
+      // checks so a fold only pays for a request that will actually dispatch.
+      // Fingerprint/replay identity stays the client's original request; only
+      // the dispatched payload is rewritten. Fold and counting calls are
+      // internal, unmetered, and never re-enter this gateway.
+      let compressionMeta;
+      const chatBridge = requestMode && !decision && !operation ? gpuBridge(route.bridge) : null;
+      if (chatBridge) {
+        try { await refreshLiveModels(); } catch { /* Live bridge metadata is advisory only. */ }
+      }
+      const liveModel = chatBridge ? liveModels.get(route.id) : undefined;
+      const hasImages = chatBridge && payload.messages?.some(message => Array.isArray(message.content));
+      // Keep images on the requested vision model, even when a different model is first in a shared backend's catalog.
+      if (liveModel?.id && !hasImages) payload.model = liveModel.id;
+      const contextWindow = liveModel?.contextWindow ?? (chatBridge ? bridgeContextWindow(route.bridge.model) : undefined);
+      if (!hasImages && contextWindow !== undefined && !chatBridge.decision && !chatBridge.operation
+        && Array.isArray(payload.messages)) {
+        // Fold order: a fast dedicated summarizer deployment first (Inkling on
+        // the idle GPU), then the request's own engine as fallback. Both are
+        // internal unmetered calls that never re-enter this gateway.
+        const foldBridge = gpuBridge({ kind: 'gpu', model: 'inkling-gpu0' });
+        const foldTargets = [
+          ...(foldBridge ? [{ url: foldBridge.url, model: 'inkling-gpu0' }] : []),
+          { url: chatBridge.url, model: route.bridge.model },
+        ].filter((t, i, a) => a.findIndex(o => o.url === t.url && o.model === t.model) === i);
+        // Exact counting where the route's engine offers it (loom); otherwise
+        // loom's counter as a same-family proxy at a safety multiplier, falling
+        // back to a char estimate when no counter is reachable.
+        const loomCount = bridgeInkling(route.bridge.model)
+          ? { url: chatBridge.url, model: route.bridge.model, mult: 1 }
+          : foldBridge ? { url: foldBridge.url, model: 'inkling-gpu0', mult: 1.25 } : null;
+        const { messages: folded, report } = await compressRequest({
+          messages: payload.messages,
+          tools: payload.tools,
+          contextWindowTokens: contextWindow,
+          outputReserveTokens: Math.min(payload.max_tokens ?? payload.max_completion_tokens ?? 4096, Math.max(1024, contextWindow >> 2)),
+          fetchImpl,
+          signal: controller.signal,
+          exactCountUrl: loomCount?.url ?? null,
+          exactModel: loomCount?.model ?? null,
+          countMultiplier: loomCount?.mult ?? 1,
+          foldTargets,
+        });
+        if (report) { payload.messages = folded; compressionMeta = report; logInfo.comp = report; }
+      }
+      // LFM3 supplies verified usage for tool-enabled image turns in its JSON response only.
+      // Keep one upstream request; adapt that response to the client's chosen format after settlement.
+      const needsImageToolJson = hasImages && bridgeLfm(route.bridge.model) && payload.tools?.length > 0;
+      const streamCapable = requestMode && !decision && !operation && !needsImageToolJson
+        && (strataQwen(route.bridge.model) || bridgeInkling(route.bridge.model) || bridgeEdge0(route.bridge.model)
+          || bridgeLfm(route.bridge.model));
+      // Request upstream streaming even for buffered clients: SSE headers
+      // arrive at once, so a multi-minute prefill can't hit the HTTP client's
+      // default headers timeout. liveStrata additionally forwards deltas.
+      const liveStrata = streamCapable && payload.stream;
       let record;
       let usage;
       let terminal = '';
       if (requestMode && (operation === 'video' || operation === 'image')) {
         ({ record } = await comfyGenerate(fetchImpl, payload, route, controller.signal, requestId));
       } else {
-      const upstream = await fetchImpl(requestMode ? gpuBridge(route.bridge).url : completionUrl, {
+      const dispatchBridge = gpuBridge(route.bridge);
+      if (dispatchBridge?.auth === 'bearer' && typeof cohereKey !== 'string')
+        fail(503, 'provider_unconfigured', 'The hosted reranker credential is not configured on this gateway.');
+      const upstream = await fetchImpl(requestMode ? dispatchBridge.url : completionUrl, {
         method: 'POST', redirect: 'error', signal: controller.signal,
-        headers: requestMode ? { 'content-type': 'application/json', 'cache-control': 'no-store' }
+        headers: requestMode ? { 'content-type': 'application/json', 'cache-control': 'no-store',
+          ...(dispatchBridge?.auth === 'bearer' ? { authorization: `Bearer ${cohereKey}` } : {}) }
           : { 'content-type': 'application/json', authorization: `Bearer ${upstreamKey}`,
             'x-reach-metered': 'provider-v1', 'cache-control': 'no-store' },
-        body: JSON.stringify(liveStrata ? { ...payload, stream_options: { include_usage: true } }
+        body: JSON.stringify(dispatchBridge?.upstreamModel
+          ? { model: dispatchBridge.upstreamModel, query: payload.query, documents: payload.documents, top_n: payload.top_n }
+          : liveStrata ? { ...payload, stream_options: { include_usage: true } }
+          : streamCapable ? { ...payload, stream: true, stream_options: { include_usage: true } }
           : gpuBridge(route.bridge) && !decision && !operation ? { ...payload, stream: false } : payload),
       });
       if (!upstream.ok) {
@@ -542,6 +776,12 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
           const value = upstream.headers.get(name);
           if (/^\d{1,9}$/.test(value || '')) res.setHeader(name, value);
         }
+      } else if (compressionMeta?.applied) {
+        // Gateway-side fold is reported only when the upstream did not claim
+        // its own compression for this request.
+        res.setHeader('X-Context-Compression', `${compressionMeta.method || 'hierarchical_summary'}; lossy=${compressionMeta.lossy ? 'true' : 'false'}`);
+        res.setHeader('X-Context-Original-Tokens', String(compressionMeta.original_prompt_tokens));
+        res.setHeader('X-Context-Compressed-Tokens', String(compressionMeta.compressed_prompt_tokens));
       }
       if (operation) {
         ({ record, usage } = await inferenceResponse(upstream, payload, route, controller.signal, operation));
@@ -557,9 +797,12 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
           await upstream.body?.cancel();
           fail(502, 'invalid_bridge_response', 'Strata did not return an event stream.');
         }
-        ({ record, usage, terminal } = await forwardStream(upstream, res, route.id, controller.signal, route));
+        ({ record, usage, terminal } = await forwardStream(upstream, res, route.id, controller.signal, route, compressionMeta));
+      } else if (requestMode && streamCapable && /^text\/event-stream(?:\s*;|$)/i.test(contentType)) {
+        record = await coalescedGpuResponse(upstream, payload, route, controller.signal, measured => { usage = measured; }, compressionMeta);
+        if (controller.signal.aborted || res.destroyed) fail(408, 'request_cancelled', 'The request was cancelled before completion.');
       } else if (requestMode) {
-        record = await gpuResponse(upstream, payload, route, controller.signal, measured => { usage = measured; });
+        record = await gpuResponse(upstream, payload, route, controller.signal, measured => { usage = measured; }, compressionMeta, needsImageToolJson);
         if (controller.signal.aborted || res.destroyed) fail(408, 'request_cancelled', 'The request was cancelled before completion.');
       } else if (payload.stream && contentType.toLowerCase().includes('text/event-stream')) {
         ({ record, usage } = await forwardStream(upstream, res, route.id, controller.signal));
@@ -583,6 +826,7 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
         await store.settleRequest(reservation.id, record);
       } else await store.settle(reservation.id, { ...usage, model: route.id, provider: route.provider }, record);
       finished = true;
+      if (usage) logInfo.usage = { in: usage.promptTokens, out: usage.completionTokens };
       if (requestMode && usage && !res.headersSent) {
         // Private relay telemetry; subscription settlement remains per request.
         // reachd deliberately excludes these headers from public responses.
@@ -616,12 +860,14 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
         if (res.headersSent) res.end(`data: ${JSON.stringify(errorBody(error))}\n\ndata: [DONE]\n\n`);
         else responseJson(res, integer(error?.status, 400, 599) ? error.status : 502, errorBody(error));
       }
+      logInfo.err = String(error?.code ?? 'gateway_error');
     } finally {
       clearTimeout(timer);
       res.off('close', cancel);
       req.off('aborted', cancel);
       controller.abort();
       if (counted) active -= 1;
+      if (logInfo.model) logRequest({ t: new Date(requestStart).toISOString(), ...logInfo, ms: Date.now() - requestStart, ok: finished });
     }
   }
   const replaceModels = nextModels => {
@@ -633,6 +879,8 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
       return !previous || fixed(previous) !== fixed(model);
     })) throw new Error('A live model update may only change availability and input/output limits.');
     routes = next;
+    liveModels.clear();
+    liveModelsCheckedAt = 0;
   };
   return { handle, catalog, replaceModels };
 }
@@ -670,12 +918,19 @@ async function inferenceResponse(response, payload, route, signal, operation) {
     if (error instanceof GatewayError) throw error;
     fail(502, 'invalid_provider_response', 'The model returned invalid JSON.');
   }
-  if (!plain(parsed) || parsed.error || parsed.model !== route.bridge.model
-    || !integer(parsed.usage?.prompt_tokens, 0, 1_000_000_000)
-    || parsed.usage.total_tokens !== parsed.usage.prompt_tokens)
+  // Hosted Cohere rerank: no echoed model or token usage — tokens are
+  // estimated locally for the telemetry header (requests settle per request).
+  const hostedRerank = gpuBridge(route.bridge)?.auth === 'bearer';
+  if (!plain(parsed) || parsed.error
+    || (!hostedRerank && (parsed.model !== route.bridge.model
+      || !integer(parsed.usage?.prompt_tokens, 0, 1_000_000_000)
+      || parsed.usage.total_tokens !== parsed.usage.prompt_tokens)))
     fail(502, 'invalid_provider_response', 'The selected model did not return valid output and usage.');
+  const promptTokens = hostedRerank
+    ? estimateTokens(payload.query) + payload.documents.reduce((sum, doc) => sum + estimateTokens(doc), 0)
+    : parsed.usage.prompt_tokens;
   const output = { object: 'list', model: route.id, usage: {
-    prompt_tokens: parsed.usage.prompt_tokens, total_tokens: parsed.usage.total_tokens } };
+    prompt_tokens: promptTokens, total_tokens: promptTokens } };
   if (operation === 'embeddings') {
     const count = Array.isArray(payload.input) ? payload.input.length : 1;
     const indices = new Set();
@@ -707,7 +962,7 @@ async function inferenceResponse(response, payload, route, signal, operation) {
   }
   if (signal.aborted) fail(408, 'request_cancelled', 'The request was cancelled before completion.');
   return { record: { contentType: 'application/json; charset=utf-8', body: JSON.stringify(output) },
-    usage: { promptTokens: parsed.usage.prompt_tokens, completionTokens: 0 } };
+    usage: { promptTokens, completionTokens: 0 } };
 }
 
 function bridgeEnvelope(parsed, route) {
@@ -720,7 +975,7 @@ function bridgeEnvelope(parsed, route) {
 
 function bridgeFinish(reason) { return reason === 'stop' || reason === 'length'; }
 
-async function gpuResponse(response, payload, route, signal, measuredUsage) {
+async function gpuResponse(response, payload, route, signal, measuredUsage, compressionMeta, needsImageToolJson) {
   if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
     fail(502, 'invalid_bridge_response', 'The GPU model returned an unexpected response type.');
   }
@@ -747,9 +1002,14 @@ async function gpuResponse(response, payload, route, signal, measuredUsage) {
   const measured = providerUsage({ usage_source: 'provider', usage: plain(parsed.usage) ? {
     prompt_tokens: parsed.usage.prompt_tokens, completion_tokens: parsed.usage.completion_tokens, total_tokens: parsed.usage.total_tokens,
   } : null });
+  if (needsImageToolJson && !measured) fail(502, 'usage_unavailable', 'The GPU model did not report verified usage.');
   if (measured) measuredUsage(measured);
   const safe = { ...envelope, object: 'chat.completion', choices: [{ index: 0,
     message: { role: 'assistant', ...message }, finish_reason: choice.finish_reason ?? null }] };
+  if (needsImageToolJson) {
+    safe.usage = { prompt_tokens: measured.promptTokens, completion_tokens: measured.completionTokens, total_tokens: measured.totalTokens };
+    safe.usage_source = 'provider';
+  }
   if (plain(parsed.context_compression) && parsed.context_compression.applied === true
     && typeof parsed.context_compression.lossy === 'boolean'
     && ['lossless_repeated_lines', 'hierarchical_summary'].includes(parsed.context_compression.method)) {
@@ -757,9 +1017,105 @@ async function gpuResponse(response, payload, route, signal, measuredUsage) {
     if (integer(info.original_prompt_tokens, 1, 10_000_000) && integer(info.compressed_prompt_tokens, 1, info.original_prompt_tokens))
       safe.context_compression = { applied: true, method: info.method, lossy: info.lossy,
         original_prompt_tokens: info.original_prompt_tokens, compressed_prompt_tokens: info.compressed_prompt_tokens };
+  } else if (plain(compressionMeta) && compressionMeta.applied === true) {
+    safe.context_compression = { applied: true, method: compressionMeta.method || 'hierarchical_summary', lossy: compressionMeta.lossy === true,
+      original_prompt_tokens: compressionMeta.original_prompt_tokens, compressed_prompt_tokens: compressionMeta.compressed_prompt_tokens, compression_ms: compressionMeta.compression_ms };
   }
   return payload.stream ? jsonAsStream(safe)
     : { contentType: 'application/json; charset=utf-8', body: JSON.stringify(safe) };
+}
+
+// Buffered clients still stream upstream: read the provider SSE to completion,
+// apply the same validation as forwardStream, and coalesce deltas into the
+// completion object gpuResponse would have produced. Response headers arrive
+// immediately, so slow prefills can't hit the HTTP client's headers timeout.
+async function coalescedGpuResponse(response, payload, route, signal, measuredUsage, compressionMeta) {
+  if (!response.body) fail(502, 'empty_response', 'The GPU model returned no stream.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '', doneReceived = false, usage = null, seenFinish = false, seenOutput = false;
+  let content = '', reasoning = '', refusal = '', finishReason = null;
+  let rawUsage = null, tokRate = null;
+  const toolCalls = [];
+  let envelope = null;
+  const processEvent = (raw) => {
+    const data = raw.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+    if (!data) return;
+    if (doneReceived) fail(502, 'invalid_provider_stream', 'The provider sent data after stream completion.');
+    if (data.trim() === '[DONE]') { doneReceived = true; return; }
+    let parsed;
+    try { parsed = JSON.parse(data); } catch { fail(502, 'invalid_provider_stream', 'The provider returned an invalid stream.'); }
+    if (!plain(parsed) || parsed.error) fail(502, 'provider_stream_error', 'The provider could not complete the stream. Usage is pending reconciliation.');
+    bridgeEnvelope(parsed, route);
+    const reported = providerUsage({ ...parsed, usage_source: 'provider' });
+    if (reported) {
+      if (usage && canonical(usage) !== canonical(reported)) fail(502, 'ambiguous_usage', 'The provider reported conflicting usage records.');
+      usage = reported;
+      rawUsage = parsed.usage;
+      const rate = parsed.timings?.predicted_per_second;
+      if (Number.isFinite(rate) && rate > 0) tokRate = rate;
+    }
+    if (!Array.isArray(parsed.choices)) fail(502, 'invalid_provider_stream', 'The provider returned an invalid stream event.');
+    if (parsed.choices.length > 1 || parsed.choices.some(choice =>
+      !plain(choice) || (choice.index !== undefined && choice.index !== 0) || !plain(choice.delta) || seenFinish)) {
+      fail(502, 'invalid_provider_stream', 'The provider returned an invalid stream choice.');
+    }
+    for (const choice of parsed.choices) {
+      const delta = choice.delta;
+      if (typeof delta.content === 'string') { content += delta.content; seenOutput ||= !!delta.content.trim(); }
+      for (const key of ['reasoning_content', 'reasoning', 'thought']) {
+        if (typeof delta[key] === 'string') { reasoning += delta[key]; seenOutput ||= !!delta[key].trim(); }
+      }
+      if (typeof delta.refusal === 'string') refusal += delta.refusal;
+      if (Array.isArray(delta.tool_calls)) {
+        seenOutput ||= delta.tool_calls.length > 0;
+        for (const call of delta.tool_calls) {
+          if (!plain(call)) continue;
+          const idx = integer(call.index, 0, 100) ? call.index : toolCalls.length;
+          const slot = toolCalls[idx] ?? (toolCalls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } });
+          if (typeof call.id === 'string') slot.id += call.id;
+          if (plain(call.function)) {
+            if (typeof call.function.name === 'string') slot.function.name += call.function.name;
+            if (typeof call.function.arguments === 'string') slot.function.arguments += call.function.arguments;
+          }
+        }
+      }
+      if (choice.finish_reason !== null && choice.finish_reason !== undefined) { seenFinish = true; finishReason = choice.finish_reason; }
+    }
+    if (!envelope) envelope = { id: String(parsed.id || `chatcmpl-${randomUUID()}`).slice(0, 200),
+      created: integer(parsed.created, 0, Number.MAX_SAFE_INTEGER) ? parsed.created : Math.floor(Date.now() / 1000) };
+  };
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) { pending += decoder.decode(); break; }
+      pending += decoder.decode(value, { stream: true });
+      pending = pending.replace(/\r\n/g, '\n');
+      let boundary;
+      while ((boundary = pending.indexOf('\n\n')) !== -1) {
+        const raw = pending.slice(0, boundary);
+        pending = pending.slice(boundary + 2);
+        processEvent(raw);
+      }
+    }
+    if (pending.trim()) processEvent(pending);
+    if (!doneReceived || !seenFinish || !usage) fail(502, 'usage_unavailable', 'The provider stream ended without verified final usage. Your reservation is pending reconciliation.');
+    if (!seenOutput) fail(502, 'empty_response', 'The GPU model returned an empty message.');
+  } finally { await reader.cancel().catch(() => {}); }
+  measuredUsage(usage);
+  const message = { role: 'assistant', content: content || (toolCalls.length ? null : '') };
+  if (reasoning) message.reasoning_content = reasoning;
+  if (refusal) message.refusal = refusal;
+  if (toolCalls.length) message.tool_calls = toolCalls;
+  const safe = { ...envelope, object: 'chat.completion', model: route.id,
+    choices: [{ index: 0, message, finish_reason: finishReason }],
+    usage: rawUsage, usage_source: 'provider' };
+  if (tokRate !== null) safe.usage = { ...safe.usage, generation_tokens_per_second: tokRate };
+  if (plain(compressionMeta) && compressionMeta.applied === true) {
+    safe.context_compression = { applied: true, method: compressionMeta.method || 'hierarchical_summary', lossy: compressionMeta.lossy === true,
+      original_prompt_tokens: compressionMeta.original_prompt_tokens, compressed_prompt_tokens: compressionMeta.compressed_prompt_tokens, compression_ms: compressionMeta.compression_ms };
+  }
+  return { contentType: 'application/json; charset=utf-8', body: JSON.stringify(safe) };
 }
 
 async function bridgeResponse(response, payload, route, signal) {
@@ -846,7 +1202,7 @@ function jsonAsStream(parsed) {
   return { contentType: 'text/event-stream', body: `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n` };
 }
 
-async function forwardStream(upstream, res, model, signal, strataRoute) {
+async function forwardStream(upstream, res, model, signal, strataRoute, compressionMeta) {
   if (!upstream.body) fail(502, 'empty_response', 'The provider returned no stream.');
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
@@ -860,6 +1216,7 @@ async function forwardStream(upstream, res, model, signal, strataRoute) {
   const replayLimit = strataRoute ? MAX_STREAM_BYTES : MAX_RESPONSE;
   let seenFinish = false;
   let seenOutput = false;
+  let compressionTagged = false;
   let terminal = '';
   const send = async (event) => {
     if (res.destroyed || signal.aborted) fail(502, 'stream_interrupted', 'The model stream was interrupted.');
@@ -909,6 +1266,11 @@ async function forwardStream(upstream, res, model, signal, strataRoute) {
     }
     if (parsed.choices.some(c => c.finish_reason !== null && c.finish_reason !== undefined)) seenFinish = true;
     const output = completionOutput(strataRoute ? { ...parsed, usage_source: 'provider' } : parsed, model);
+    if (seenFinish && !compressionTagged && plain(compressionMeta) && compressionMeta.applied === true) {
+      compressionTagged = true;
+      output.context_compression = { applied: true, method: compressionMeta.method || 'hierarchical_summary', lossy: compressionMeta.lossy === true,
+        original_prompt_tokens: compressionMeta.original_prompt_tokens, compressed_prompt_tokens: compressionMeta.compressed_prompt_tokens, compression_ms: compressionMeta.compression_ms };
+    }
     if (strataRoute && reported) {
       const rate = parsed.timings?.predicted_per_second;
       if (Number.isFinite(rate) && rate > 0) output.usage = { ...output.usage, generation_tokens_per_second: rate };

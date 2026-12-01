@@ -473,9 +473,10 @@
         return;
       }
       if (els.modelList) {
+        const names = new Map((result.modelInfo || []).map(m => [m.id, m.name]).filter(([, n]) => n));
         els.modelList.replaceChildren();
         for (const id of result.models || []) {
-          if (typeof id === 'string' && id) els.modelList.appendChild(new Option(id, id));
+          if (typeof id === 'string' && id) els.modelList.appendChild(new Option(names.get(id) || id, id));
         }
       }
       if (!els.model.value && result.models?.length) els.model.value = result.models[0];

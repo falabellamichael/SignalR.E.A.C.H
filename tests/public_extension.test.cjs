@@ -125,7 +125,7 @@ function connectionPreferences(extra = {}) {
 
 test('empty install, mount, activation, navigation and unmount make zero network calls', () => {
   const ui = mount();
-  assert.equal(control(ui.container, 'Base URL').value, '');
+  assert.equal(control(ui.container, 'Base URL').value, 'https://192-102-139-28.sslip.io/v1');
   assert.equal(control(ui.container, 'Your API key').value, '');
   assert.equal(control(ui.container, 'Default model').value, '');
   assert.equal(button(ui.container, 'Refresh models').disabled, true);
@@ -149,13 +149,21 @@ test('public edition has its own registration and never inherits admin globals o
   assert.equal(ui.window.signalReachPublic.pluginId, manifest.id);
   assert.equal(ui.registrations[0].pluginId, manifest.id);
   assert.deepEqual(ui.reads.filter(key => key !== PREFS_KEY && key !== 'ragworkspace_plugins'), []);
-  assert.equal(control(ui.container, 'Base URL').value, '');
+  assert.equal(control(ui.container, 'Base URL').value, 'https://192-102-139-28.sslip.io/v1');
   assert.equal(control(ui.container, 'Your API key').value, '');
   assert.equal(control(ui.container, 'Default model').value, '');
   assert.equal(ui.calls.length, 0);
   const records = JSON.parse(ui.storage.get('ragworkspace_plugins'));
   assert.equal(records[0].ownerToken, 'synthetic-owner-token', 'co-installed admin record stays unchanged');
   assert.equal(records[1].id, manifest.id);
+});
+
+test('a retired REACH selection becomes a draft for the new host without reusing its endpoint ID', async () => {
+  const ui = mount({ stored: { [PREFS_KEY]: JSON.stringify(connectionPreferences({baseUrl:'https://unbent-semicolon-hermit.ngrok-free.dev/v1'})) } });
+  assert.equal(control(ui.container, 'Base URL').value, 'https://192-102-139-28.sslip.io/v1');
+  assert.equal(control(ui.container, 'Default model').value, '');
+  assert.equal(button(ui.container, 'Refresh models').disabled, true);
+  assert.equal(ui.calls.length, 0);
 });
 
 test('explicit Save connection sends only the typed provider through SimpleRAG with probing disabled', async () => {

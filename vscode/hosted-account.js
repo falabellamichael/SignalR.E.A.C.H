@@ -2,6 +2,7 @@
 
 // Only the extension host holds session credentials. The webview receives state().
 const crypto = require('node:crypto');
+const { DEFAULT_ACCOUNT_ORIGIN, LEGACY_ACCOUNT_ORIGIN } = require('./connection');
 const SECRET = 'simplereach.hostedAccount';
 const text = (value, limit = 250) => typeof value === 'string' ? value.slice(0, limit) : '';
 const count = value => /^(0|[1-9]\d{0,29})$/.test(String(value)) ? String(value) : null;
@@ -29,11 +30,11 @@ function publicModels(models) {
 function serviceUrl(value) {
   let url;
   try { url = new URL(String(value || '').trim()); } catch { throw new Error('Enter the hosted REACH service URL.'); }
-  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
+  if (url.username || url.password || url.search || url.hash || !['/', '/v1', '/v1/'].includes(url.pathname) ||
       !(url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
-    throw new Error('Use an HTTPS service origin, or localhost HTTP, without paths or credentials.');
+    throw new Error('Enter an HTTPS service URL or localhost HTTP URL, optionally ending in /v1, without credentials.');
   }
-  return url.origin;
+  return url.origin === LEGACY_ACCOUNT_ORIGIN ? DEFAULT_ACCOUNT_ORIGIN : url.origin;
 }
 function browserUrl(value, origin) {
   let url;
@@ -112,10 +113,11 @@ function createHostedAccount({ secrets, openExternal, defaultBaseUrl = '', onCha
         const saved = await secrets.get(SECRET);
         if (!saved) return state();
         const raw = JSON.parse(saved);
-        baseUrl = raw.baseUrl ? serviceUrl(raw.baseUrl) : '';
+        baseUrl = raw.baseUrl ? serviceUrl(raw.baseUrl) : baseUrl;
         phase = baseUrl ? 'disconnected' : 'unconfigured';
-        if (raw.session) {
-          if (!baseUrl || typeof raw.session.accessToken !== 'string' || raw.session.accessToken.length < 20 || !Number.isFinite(Date.parse(raw.session.expiresAt))) throw new Error('Invalid stored session.');
+        // A saved session belongs to the origin that issued it.
+        if (raw.session && (!raw.baseUrl || new URL(raw.baseUrl).origin === baseUrl)) {
+          if (!raw.baseUrl || typeof raw.session.accessToken !== 'string' || raw.session.accessToken.length < 20 || !Number.isFinite(Date.parse(raw.session.expiresAt))) throw new Error('Invalid stored session.');
           if (Date.parse(raw.session.expiresAt) > now()) { session = raw.session; phase = 'connected'; }
           else phase = 'expired';
         }

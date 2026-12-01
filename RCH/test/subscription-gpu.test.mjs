@@ -19,7 +19,16 @@ const subscription = { basic: { id: 'basic-wallet', includedRequests: 1500, pric
 const wallet = '0x' + '33'.repeat(20);
 const request = (extra = {}) => ({ model: models[0].id, messages: [{ role: 'user', content: 'Hello.' }], ...extra });
 
-async function fixture(t, fetchImpl, { paid = true, models: configuredModels = models } = {}) {
+async function fixture(t, complete, { paid = true, models: configuredModels = models } = {}) {
+  // Keep bridge /v1/models discovery probes and internal compression token
+  // counting out of the dispatch-counting mocks. Counting is unavailable here,
+  // so the compressor uses its documented char-estimate fallback.
+  const fetchImpl = (url, init) => {
+    if (init?.method === 'GET' && new URL(url).pathname === '/v1/models')
+      return Promise.resolve(new Response(JSON.stringify({ data: [] }), { headers: { 'content-type': 'application/json' } }));
+    if (String(url).endsWith('/input_tokens')) return Promise.resolve(new Response('null', { status: 404 }));
+    return complete(url, init);
+  };
   const store = new AccountStore(':memory:', { models: configuredModels, subscription });
   t.after(() => store.close());
   const account = store.ensureAccount(wallet);
@@ -42,6 +51,22 @@ function answer(model, message = {}) {
       reasoning: null, annotations: null, ...message } }] }), { headers: { 'content-type': 'application/json' } });
 }
 
+// Streaming-capable bridges are always asked for upstream SSE, even for
+// buffered clients, so a mock upstream must answer in event-stream frames.
+function streamAnswer(model, text = 'A completed answer.') {
+  const event = (delta, finish_reason = null, extra = {}) => 'data: ' + JSON.stringify({
+    id: 'chatcmpl-stream-answer', object: 'chat.completion.chunk', created: 1, model,
+    choices: [{ index: 0, delta, finish_reason }], ...extra,
+  }) + '\n\n';
+  const sse = event({ role: 'assistant', content: text })
+    + event({}, 'stop', { usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 } })
+    + 'data: [DONE]\n\n';
+  return new Response(new ReadableStream({ start(controller) {
+    controller.enqueue(Buffer.from(sse));
+    controller.close();
+  } }), { headers: { 'content-type': 'text/event-stream' } });
+}
+
 test('PetPigFarm subscription exposes loaded models and never falls back on failure', async t => {
   const { models: pigModels } = JSON.parse(readFileSync(new URL('../config/subscription-petpigfarm.example.json', import.meta.url)));
   const sent = [];
@@ -52,8 +77,8 @@ test('PetPigFarm subscription exposes loaded models and never falls back on fail
     return answer(sent.at(-1).payload.model);
   }, { models: pigModels });
   const catalog = f.gateway.catalog(f.store.account(f.account.id)).data;
-  assert.deepEqual(catalog.map(m => m.id), ['qwen3.8-27b', 'lfm3-omni-2b', 'bge-m3', 'bge-reranker-v2-m3']);
-  assert.deepEqual(catalog.map(m => m.capabilities.context_window), [163840, 128000, 8192, 8192]);
+  assert.deepEqual(catalog.map(m => m.id), ['qwen3.8-27b', 'lfm3-omni-2b', 'bge-m3', 'bge-reranker-v2-m3', 'minimax-h3-video', 'flux-schnell-image']);
+  assert.deepEqual(catalog.map(m => m.capabilities.context_window), [163840, 128000, 8192, 8192, undefined, undefined]);
   for (const model of ['lfm3-vl-2b', 'd3-nano', 'gemma-4-12b-qat', 'codegpt-direct-gpt-5']) {
     assert.equal((await f.call(request({ model }), 'removed-' + model)).status, 404);
   }
@@ -65,7 +90,7 @@ test('PetPigFarm subscription exposes loaded models and never falls back on fail
     assert.equal(sent.at(-1).payload.model, model.bridge.model);
   }
   assert.equal(sent[0].url, 'http://127.0.0.1:18094/v1/chat/completions');
-  assert.equal(sent[0].payload.model, 'Qwen3.8-27B-iMatrix-NVFP4');
+  assert.equal(sent[0].payload.model, 'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4');
   assert.equal(sent[1].url, 'http://127.0.0.1:8100/v1/chat/completions');
   offline = true;
   const failed = await f.call(request({ model: 'qwen3.8-27b', max_tokens: 64 }), 'pig-offline');
@@ -415,7 +440,7 @@ test('Omni accepts client sampling and streaming options without overriding expl
   const f = await fixture(t, async (url, options) => {
     const payload = JSON.parse(options.body);
     sent.push({ url, payload });
-    return answer(payload.model);
+    return streamAnswer(payload.model);
   }, { models: pigModels });
   const body = request({ model: 'lfm3-omni-2b', max_tokens: 128, temperature: 0.7,
     top_p: 0.85, frequency_penalty: 0.25, presence_penalty: -0.1,
@@ -429,7 +454,8 @@ test('Omni accepts client sampling and streaming options without overriding expl
   for (const field of ['temperature', 'top_p', 'frequency_penalty', 'presence_penalty'])
     assert.equal(sent[0].payload[field], body[field]);
   assert.equal(sent[0].payload.chat_template_kwargs.enable_thinking, false);
-  assert.equal(sent[0].payload.stream_options, undefined, 'buffered upstream omits streaming-only options');
+  assert.equal(sent[0].payload.stream, true, 'streaming clients stream through the upstream bridge');
+  assert.deepEqual(sent[0].payload.stream_options, { include_usage: true }, 'upstream streams always carry usage accounting');
   const replay = await f.call(body, 'omni-client-options');
   assert.equal(replay.headers.get('x-reach-replayed'), 'true');
   assert.equal(await replay.text(), output);
@@ -447,7 +473,7 @@ test('Omni accepts non-reasoning agent history without changing content or tool 
   const sent = [];
   const f = await fixture(t, async (_url, options) => {
     sent.push(JSON.parse(options.body));
-    return answer(model.bridge.model);
+    return streamAnswer(model.bridge.model);
   }, { models: [model] });
   const history = Array.from({ length: 140 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `Turn ${i}` }));
   const call = { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"query":"test"}' } };

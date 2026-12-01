@@ -434,10 +434,14 @@ async function listProviderModels(payload = {}) {
     if (!res.ok) return { ok: false, err: `HTTP ${res.status}` };
     const data = await res.json();
     capabilityStore.recordCatalog(connectionId, base, data);
-    const ids = (data.data || []).map(m => m.id).filter(Boolean).sort();
+    const entries = (data.data || []).filter(m => m && typeof m.id === 'string' && m.id);
+    const ids = entries.map(m => m.id).sort();
+    // Display names ride alongside the id list: ids stay the contract for
+    // request dispatch and stored settings, names are what the picker shows.
+    const modelInfo = entries.map(m => ({ id: m.id, ...(typeof m.name === 'string' && m.name ? { name: m.name } : {}) }));
     // Tell the caller which connection these models came from, so the UI can
     // say so instead of implying they came from the active one.
-    return { ok: true, models: ids, connectionId, connectionName: isLoginProvidersEndpoint(base) ? (base === LOGIN_PROVIDERS_ENDPOINT ? 'Login Providers' : label) : label, endpoint,
+    return { ok: true, models: ids, modelInfo, connectionId, connectionName: isLoginProvidersEndpoint(base) ? (base === LOGIN_PROVIDERS_ENDPOINT ? 'Login Providers' : label) : label, endpoint,
       ...(isLoginProvidersEndpoint(base) ? { catalog: 'login-providers' } : {}) };
   } catch (e) {
     return { ok: false, err: e.message };

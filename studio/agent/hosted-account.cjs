@@ -6,16 +6,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { atomicWriteJson } = require('./atomic-write.cjs');
+const { DEFAULT_ACCOUNT_ORIGIN, LEGACY_ACCOUNT_ORIGIN } = require('./endpoint.cjs');
 const MANAGED_ID = 'reach_hosted';
 const loopback = host => ['localhost', '127.0.0.1', '[::1]'].includes(host);
 function serviceUrl(value) {
   let url;
   try { url = new URL(String(value || '').trim()); } catch { throw new Error('Enter the hosted REACH service URL.'); }
-  if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
+  if (url.username || url.password || url.search || url.hash || !['/', '/v1', '/v1/'].includes(url.pathname) ||
       !(url.protocol === 'https:' || url.protocol === 'http:' && loopback(url.hostname))) {
-    throw new Error('Use an HTTPS service origin, or HTTP on localhost for development; omit paths and credentials.');
+    throw new Error('Enter an HTTPS service URL or localhost HTTP URL, optionally ending in /v1, without credentials.');
   }
-  return url.origin;
+  return url.origin === LEGACY_ACCOUNT_ORIGIN ? DEFAULT_ACCOUNT_ORIGIN : url.origin;
 }
 function browserUrl(value, base) {
   let url;
@@ -27,9 +28,8 @@ function browserUrl(value, base) {
 }
 function signInBrowserUrl(value, base, linking = false) {
   const url = new URL(browserUrl(value, base));
-  // The public service uses a tunnel for API traffic. Browser sign-in belongs
-  // on our website; PKCE state and the verifier remain inside this client.
-  if (base !== 'https://unbent-semicolon-hermit.ngrok-free.dev') return url.href;
+  // The public website approves the flow. Its verifier stays in Studio.
+  if (base !== DEFAULT_ACCOUNT_ORIGIN) return url.href;
   const flowId = new URLSearchParams(url.hash.slice(1)).get('flow');
   if (url.pathname !== '/wallet/connect' || url.search || !/^[a-f0-9]{64}$/.test(flowId || '')) {
     throw new Error('The service returned an invalid sign-in destination.');
@@ -154,7 +154,8 @@ function createHostedAccount({ file, safeStorage, fetchImpl = globalThis.fetch, 
       if (raw.schemaVersion !== 1) throw new Error('Unsupported account file.');
       baseUrl = raw.baseUrl ? serviceUrl(raw.baseUrl) : '';
       phase = baseUrl ? 'disconnected' : 'unconfigured';
-      if (raw.encryptedSession) {
+      // A saved session belongs to the origin that issued it.
+      if (raw.encryptedSession && raw.baseUrl && new URL(raw.baseUrl).origin === baseUrl) {
         if (!available()) throw new Error('Credential vault locked.');
         const decoded = JSON.parse(safeStorage.decryptString(Buffer.from(raw.encryptedSession, 'base64')));
         if (!decoded.accessToken || !Number.isFinite(Date.parse(decoded.expiresAt))) throw new Error('Invalid saved session.');
@@ -177,7 +178,7 @@ function createHostedAccount({ file, safeStorage, fetchImpl = globalThis.fetch, 
   }
   function state() {
     initialize(); expire();
-    return { status: phase, baseUrl, account: publicAccount(account), config: config ? { ...config } : null,
+    return { status: phase, baseUrl, defaultBaseUrl: DEFAULT_ACCOUNT_ORIGIN, account: publicAccount(account), config: config ? { ...config } : null,
       expiresAt: session?.expiresAt || '', flowExpiresAt: flow?.expiresAt || '', error, emailChallengeId,
       connectionId: MANAGED_ID, secureStorageAvailable: available() };
   }

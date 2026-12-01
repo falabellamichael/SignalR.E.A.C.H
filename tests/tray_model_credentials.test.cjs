@@ -135,6 +135,71 @@ test('authenticated redirect never sends a second request, even to the same orig
     await assert.rejects(client.discover(client.getSettings(), true), /redirects are blocked/);
     assert.equal(calls.length, 1);
 });
+
+test('the default tray endpoint and saved official URLs use the new gateway without resolving a pointer', async t => {
+    const { dir } = vault(t);
+    const file = path.join(dir, 'settings.json');
+    const expected = 'https://192-102-139-28.sslip.io/v1';
+    for (const old of [null, 'https://unbent-semicolon-hermit.ngrok-free.dev/v1/', require('../copilot/tray/endpoint').DEFAULT_POINTER]) {
+        if (old) fs.writeFileSync(file, JSON.stringify({provider: 'endpoint', endpoint: old, model: 'demo'}));
+        const client = createEndpointClient(file);
+        assert.equal(client.getSettings().endpoint, expected);
+        assert.equal(await client.modelOrigin(), new URL(expected).origin);
+    }
+});
+
+test('hosted tray catalog, chat and streaming use the explicitly enrolled REACH key', async t => {
+    const { store, dir } = vault(t);
+    const origin = 'https://192-102-139-28.sslip.io';
+    await store.promptForOrigin(origin);
+    const calls = [];
+    fakeHttps(t, n => {
+        if (n === 1) return { body: JSON.stringify({data: [{id:'demo'}]}) };
+        if (n === 2) return { body: JSON.stringify({choices:[{message:{content:'Reply'}}]}) };
+        if (n === 3) return { headers: {'content-type':'text/event-stream'}, body: 'data: {"choices":[{"delta":{"content":"Stream"}}]}\n\ndata: [DONE]\n\n' };
+        return { status: 307, headers: {location:'https://other.example/v1/chat/completions'} };
+    }, calls);
+    const client = createEndpointClient(path.join(dir, 'settings.json'), {reachCredentials:store});
+    const config = client.getSettings(), messages = [{role:'user',content:'Hello'}], chunks = [];
+    assert.equal(await client.chat(config,messages), 'Reply');
+    assert.equal(await client.chat(config,messages,text => chunks.push(text)), 'Stream');
+    assert.deepEqual(chunks,['Stream']);
+    await assert.rejects(client.chat(config,messages,() => {}), /redirects are blocked/);
+    await assert.rejects(client.chat(config,messages), /redirects are blocked/);
+    assert.deepEqual(calls.map(call => call.url), [origin+'/v1/models', ...Array(4).fill(origin+'/v1/chat/completions')]);
+    assert.ok(calls.every(call => call.options.headers.Authorization === 'Bearer synthetic-model-key-for-tests'));
+});
+
+test('a discovery-only key can list hosted models but cannot authorize chat', async t => {
+    const { store, dir } = vault(t);
+    await store.promptForOrigin('https://192-102-139-28.sslip.io');
+    const calls = [];
+    fakeHttps(t, {body:JSON.stringify({data:[{id:'demo'}]})}, calls);
+    const client = createEndpointClient(path.join(dir,'settings.json'), {modelCredentials:store});
+    assert.deepEqual((await client.discover()).models,['demo']);
+    await assert.rejects(client.chat(client.getSettings(),[{role:'user',content:'Hello'}]), /Set REACH API key/);
+    assert.equal(calls.length,1);
+    client.saveSettings({endpoint:'https://custom.example/v1'});
+    await assert.rejects(client.discover(),/bound to another/);
+    assert.equal(calls.length,1);
+});
+
+test('the tray uses an environment API key only for the explicitly paired hosted base', async t => {
+    const { dir } = vault(t);
+    const base = 'https://192-102-139-28.sslip.io/v1';
+    const env = {REACH_KEY:'synthetic-hosted-key', REACH_BASE_URL:'https://elsewhere.example/v1'};
+    const calls = [];
+    fakeHttps(t,n => n < 4 ? {body:JSON.stringify({data:[{id:'demo'}]})} : {body:JSON.stringify({choices:[{message:{content:'OK'}}]})},calls);
+    const client = createEndpointClient(path.join(dir,'settings.json'), {env});
+    await client.discover();
+    assert.equal(calls[0].options.headers.Authorization,undefined);
+    env.REACH_BASE_URL = base;
+    await client.discover({...client.getSettings(),endpoint:'https://custom.example/v1'});
+    assert.equal(calls[1].options.headers.Authorization,undefined);
+    client.invalidateDiscovery();
+    assert.equal(await client.chat(client.getSettings(),[{role:'user',content:'Hello'}]),'OK');
+    assert.deepEqual(calls.slice(2).map(c=>c.options.headers.Authorization),Array(2).fill('Bearer synthetic-hosted-key'));
+});
 test('transport refuses HTTP, different origin and chat authorization before opening a socket', t => {
     const options = { authorization: 'synthetic', authOrigin: 'https://relay.example' };
     assert.throws(() => request('http://relay.example/v1/models', options), /only authenticate/);

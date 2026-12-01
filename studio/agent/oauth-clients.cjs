@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { DEFAULT_ACCOUNT_ORIGIN, LEGACY_ACCOUNT_ORIGIN } = require('./endpoint.cjs');
 
 // Publisher registration metadata is separate from the customer's settings vault.
 // Only Google Desktop clients have a public-client secret; never put a web app
@@ -22,7 +23,8 @@ function validateClients(input) {
       if (!hosted || url.protocol !== 'https:' || url.origin !== value.brokerOrigin || url.username || url.password) throw new Error('Invalid OAuth callback service configuration.');
     }
     if (['notion', 'discord'].includes(provider) && !value.brokerOrigin) throw new Error('A hosted OAuth callback service is required.');
-    out[provider] = Object.freeze({ ...value });
+    out[provider] = Object.freeze(hosted && value.brokerOrigin === LEGACY_ACCOUNT_ORIGIN
+      ? { ...value, brokerOrigin: DEFAULT_ACCOUNT_ORIGIN } : { ...value });
   }
   return Object.freeze(out);
 }

@@ -433,13 +433,15 @@ test('an explicitly different Think model retains the separate reasoning pass',a
 });
 
 test('subscription Gemma native reasoning uses a body accepted by the actual gateway completion protocol',async()=>{
- const {gpuBridge}=await import('../RCH/service/gpu-bridge.mjs');
+ const {gpuBridge,bridgeInkling,bridgeEdge0,strataQwen,requestCapabilities}=await import('../RCH/service/gpu-bridge.mjs');
+ const {compatibleGemmaTools}=await import('../RCH/service/gemma-tools.mjs');
  const gatewaySource=fs.readFileSync(path.resolve(__dirname,'../RCH/service/model-gateway.mjs'),'utf8');
- const protocol={Buffer,createHash:require('node:crypto').createHash,gpuBridge};
+ const protocol={Buffer,createHash:require('node:crypto').createHash,gpuBridge,bridgeInkling,bridgeEdge0,strataQwen,requestCapabilities,compatibleGemmaTools,
+  join:path.join,dirname:path.dirname,fileURLToPath:require('node:url').fileURLToPath,appendFile:()=>{}};
  // Execute the real request validator and its allowlists, without a server,
  // billing store, credentials or network. This catches public-wire mismatches.
  vm.runInNewContext(gatewaySource.slice(gatewaySource.indexOf('const MAX_BODY'),gatewaySource.indexOf('export function createModelGateway('))
-  .replace(/^export /gm,''),protocol);
+  .replace(/^export /gm,'').replace(/import\.meta\.url/g,JSON.stringify('file:///D:/gateway/model-gateway.mjs')),protocol);
  const route={id:'gemma-4-12b-qat',metered:true,access:'requests',bridge:{kind:'gpu',model:'google/gemma-4-12B-it-qat-q4_0-unquantized'}};
  const routes=new Map([[route.id,route]]);
  const h=host({provider:'subscription',model:route.id,think:true,thinkModel:''},(_url,options)=>{
@@ -929,7 +931,8 @@ function attachSubscription(h, {connected = true, origin = 'https://accounts.exa
 
 test('legacy hosted URLs and the default endpoint pointer migrate to the account route without using an endpoint key',async()=>{
  const {DEFAULT_ENDPOINT,DEFAULT_ACCOUNT_ORIGIN}=require('../vscode/connection');
- for(const endpoint of [DEFAULT_ENDPOINT,DEFAULT_ACCOUNT_ORIGIN+'/v1','http://127.0.0.1:20777/v1','http://127.0.0.2:20777/v1','http://localhost:20978/v1','http://[::1]:20777/v1','http://[::ffff:127.0.0.1]:20777/v1']) {
+ const legacyPointer='https://gist.githubusercontent.com/falabellamichael/e261e0c31ad08c373bcd667b6982847a/raw/simple-reach-endpoint.txt';
+ for(const endpoint of [DEFAULT_ENDPOINT,DEFAULT_ACCOUNT_ORIGIN,legacyPointer,'https://unbent-semicolon-hermit.ngrok-free.dev/v1','http://127.0.0.1:20777/v1','http://127.0.0.2:20777/v1','http://localhost:20978/v1','http://[::1]:20777/v1','http://[::ffff:127.0.0.1]:20777/v1']) {
   const h=host({endpoint,accessKey:'old-owner-key',model:'gpu/gemma-4-12b-qat'},()=>{throw new Error('Signed-out model requests must not reach inference');});
   attachSubscription(h,{connected:false});
   const connection=h.readConfig();

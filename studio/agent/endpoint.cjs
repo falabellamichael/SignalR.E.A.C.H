@@ -3,6 +3,14 @@
 /* Shared by every request path. Kept independent of Electron so pointer
  * resolution and rejection paths are executable under the unit-test runner. */
 const LOGIN_PROVIDERS_ENDPOINT = 'http://127.0.0.1:20777/_reach/login-providers';
+const DEFAULT_ACCOUNT_ORIGIN = 'https://192-102-139-28.sslip.io';
+const LEGACY_ACCOUNT_ORIGIN = 'https://unbent-semicolon-hermit.ngrok-free.dev';
+const LEGACY_POINTER = 'https://gist.githubusercontent.com/falabellamichael/e261e0c31ad08c373bcd667b6982847a/raw/simple-reach-endpoint.txt';
+
+function migrateReachEndpoint(endpoint) {
+  const base = endpoint.replace(/\/+$/, '').replace(/\/v1$/, '');
+  return base === LEGACY_ACCOUNT_ORIGIN || base === LEGACY_POINTER ? DEFAULT_ACCOUNT_ORIGIN + '/v1' : endpoint;
+}
 const { subscriptionRoute } = require('./subscription-providers.cjs');
 let subscriptionClient;
 function configureSubscriptions(client) { subscriptionClient = client; }
@@ -61,4 +69,4 @@ async function resolveEndpoint(raw, depth = 0) {
   return url.toString().replace(/\/$/, '');
 }
 
-module.exports = { resolveEndpoint, LOGIN_PROVIDERS_ENDPOINT, isLoginProvidersEndpoint, providerRequestOptions, providerFetch, configureSubscriptions };
+module.exports = { resolveEndpoint, LOGIN_PROVIDERS_ENDPOINT, isLoginProvidersEndpoint, providerRequestOptions, providerFetch, configureSubscriptions, DEFAULT_ACCOUNT_ORIGIN, LEGACY_ACCOUNT_ORIGIN, migrateReachEndpoint };
