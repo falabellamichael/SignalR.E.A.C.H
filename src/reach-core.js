@@ -27,7 +27,7 @@
         dirty: false,
         toastTimer: null,
         starting: null,         // in-flight startEndpoint() promise
-        version: '26.11.1' // x-release-please-version
+        version: '26.11.2' // x-release-please-version
     };
 
     function prefsGet(key, fallback) {

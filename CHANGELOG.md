@@ -1,5 +1,18 @@
 # Changelog
 
+## [26.11.2](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.11.1...v26.11.2) (2026-12-01)
+
+
+### Features
+
+* migrate to hosted account endpoint with gateway context compression ([9304290](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/93042908e026304222796bd0dac1146945550117))
+* subscription GPU inference, website catalog, and studio team deck work ([530e5cf](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/530e5cf06a11532dc277830570085b092aa2a87c))
+
+
+### Bug Fixes
+
+* raise relay stream cap so large file-write generations survive ([216bf61](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/216bf610cf1f0218831b74e431da981841318bed))
+
 ## [26.11.1](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.11.0...v26.11.1) (2026-11-16)
 
 
