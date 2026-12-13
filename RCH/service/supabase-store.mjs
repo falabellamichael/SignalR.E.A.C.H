@@ -280,6 +280,10 @@ export class SupabaseAccountStore {
     validateApiKeyId(id);
     return publicApiKey(await this._apiKeyRpc('revoke', {accountId,id}));
   }
+  async deleteRevokedApiKey(accountId, id) {
+    validateApiKeyId(id);
+    return this._rpc('delete', {accountId,id}, this.endpoint.replace(/reach_account_store$/, 'reach_delete_revoked_key'));
+  }
   async authenticateApiKey(key) {
     const hash=validateApiKey(key);
     const accountId=await this._apiKeyRpc('authenticate', {hash});

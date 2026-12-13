@@ -313,14 +313,52 @@
       if (!Array.isArray(result.data)) throw new Error('The account service returned an invalid key list.');
       const list = $('#api-key-list'); list.replaceChildren();
       if (!result.data.length) { const empty = document.createElement('p'); empty.textContent = 'No REACH API keys yet. Create one for your application.'; list.append(empty); }
+      const active = result.data.filter(k => !k.revokedAt && (!k.expiresAt || Date.parse(k.expiresAt) > Date.now()));
+      $('#key-count').textContent = active.length + ' of 10 active';
       result.data.forEach(key => {
         const row = document.createElement('article'); row.className = 'account-key-row';
         const details = document.createElement('div');
         const name = document.createElement('strong'); name.textContent = key.name || 'Unnamed key';
-        const prefix = document.createElement('code'); prefix.textContent = key.prefix ? `${key.prefix}...` : 'Prefix unavailable';
-        const meta = document.createElement('small'); meta.textContent = `Created ${date(key.createdAt)}${key.expiresAt ? ` / Expires ${date(key.expiresAt)}` : ''}${key.revokedAt ? ' / Revoked' : ''}`;
-        details.append(name, prefix, meta); row.append(details);
-        if (!key.revokedAt) {
+        const prefix = document.createElement('code'); prefix.textContent = key.prefix ? key.prefix + '…' : 'Prefix unavailable';
+        const status = document.createElement('span');
+        status.textContent = key.revokedAt ? 'Revoked' : active.includes(key) ? 'Active' : 'Expired';
+        row.dataset.state = status.textContent;
+        const heading = document.createElement('div'); heading.className = 'key-title';
+        heading.append(name, status);
+        const shortDate = value => new Date(value).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+        const meta = document.createElement('small');
+        meta.textContent = 'Created ' + shortDate(key.createdAt);
+        if (key.revokedAt) meta.textContent += ' · Revoked ' + shortDate(key.revokedAt);
+        else if (key.expiresAt) meta.textContent += (active.includes(key) ? ' · Expires ' : ' · Expired ') + shortDate(key.expiresAt);
+        meta.title = [key.createdAt, key.expiresAt, key.revokedAt].filter(Boolean).map(v => date(v)).join(' / ');
+        details.append(heading, prefix, meta); row.append(details);
+        if (key.revokedAt) {
+          const remove = document.createElement('button');
+          remove.type = 'button'; remove.className = 'key-delete';
+          remove.title = 'Delete revoked key ' + name.textContent + ' (' + prefix.textContent + ')';
+          remove.setAttribute('aria-label', remove.title);
+          remove.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></svg>';
+          remove.addEventListener('click', async () => {
+            if (!window.confirm(remove.title + '? This permanently removes its record.')) return;
+            remove.disabled = true;
+            const feedback = $('#key-feedback');
+            feedback.textContent = '';
+            try {
+              const response = await request('/v1/account/api-keys/revoke', {deleteRevokedId:key.id}, token);
+              if (response.deleted !== true) throw new Error('Deletion was not confirmed.');
+            } catch (error) {
+              feedback.textContent = 'Could not delete the key. ' + error.message;
+              remove.disabled = false;
+              return;
+            }
+            row.remove();
+            feedback.textContent = 'Deleted ' + name.textContent + '.';
+            try { await loadKeys(); }
+            catch { feedback.textContent += ' Refresh to reload your keys.'; }
+            $('#key-feedback').focus();
+          });
+          row.append(remove);
+        } else {
           const revoke = document.createElement('button'); revoke.type = 'button'; revoke.className = 'btn btn-secondary btn-sm'; revoke.textContent = 'Revoke';
           revoke.addEventListener('click', async () => {
             if (!window.confirm(`Revoke ${key.name || 'this key'}? Applications using it will lose access.`)) return;

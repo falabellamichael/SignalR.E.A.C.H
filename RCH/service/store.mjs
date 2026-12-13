@@ -561,6 +561,12 @@ export class AccountStore {
       return publicApiKey(row);
     });
   }
+  deleteRevokedApiKey(accountId, id) {
+    validateApiKeyId(id);
+    const result = this.db.prepare('DELETE FROM api_keys WHERE id=? AND account_id=? AND revoked IS NOT NULL').run(id,accountId);
+    if (!result.changes) fail(404,'api_key_missing','Revoked API key not found.');
+    return {deleted:true};
+  }
   authenticateApiKey(key) {
     const hash=validateApiKey(key);
     const row=this.db.prepare('SELECT account_id FROM api_keys WHERE hash=? AND revoked IS NULL AND expires>?').get(hash,this.now());

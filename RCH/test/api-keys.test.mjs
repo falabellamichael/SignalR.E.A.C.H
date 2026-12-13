@@ -42,6 +42,9 @@ test('SQLite API keys persist hashes only, enforce ownership, limits, expiry and
   assert.equal(revoked.revokedAt,new Date(now).toISOString());
   assert.deepEqual(store.revokeApiKey(a.id,created.id),revoked);
   assert.throws(()=>store.authenticateApiKey(created.key),{code:'api_key_invalid'});
+  assert.throws(()=>store.deleteRevokedApiKey(b.id,created.id),{code:'api_key_missing'});
+  assert.deepEqual(store.deleteRevokedApiKey(a.id,created.id),{deleted:true});
+  assert.equal(store.listApiKeys(a.id).length,9);
   const last=store.createApiKey(a.id,'Replacement');
   now+=API_KEY_TTL_MS;
   assert.throws(()=>store.authenticateApiKey(last.key),{code:'api_key_invalid'});
@@ -100,9 +103,13 @@ test('HTTP management is session-only; model keys cannot enter auth, billing, ac
   assert.notEqual(chat.status,401);
   assert.deepEqual(await request('/api/v1/chat/completions?client=lemonade',{key,method:'POST',body:{}}),chat);
   assert.equal((await request('/api/v1/account')).status,404);
+  const remove=()=>request('/v1/account/api-keys/revoke',{method:'POST',body:{deleteRevokedId:created.body.id}});
+  assert.equal((await remove()).status,404);
   assert.equal((await request('/v1/account/api-keys/revoke',{method:'POST',body:{id:created.body.id}})).status,200);
   assert.equal((await request('/v1/models',{key})).status,401);
   assert.equal((await request('/api/v1/models',{key})).status,401);
+  assert.equal((await remove()).body.deleted,true);
+  assert.equal((await remove()).status,404);
 });
 
 test('Supabase adapter sends hashes, uses dedicated RPC, and maps safe errors',async()=>{

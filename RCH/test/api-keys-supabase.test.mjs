@@ -37,5 +37,9 @@ test('Postgres migration enforces durable key lifecycle, ownership, limit and ro
   const operatorPermissions=(await postgres.query("select has_function_privilege('anon','public.reach_operator_key_store(text,jsonb)','execute') as anon,has_function_privilege('authenticated','public.reach_operator_key_store(text,jsonb)','execute') as authenticated,prosecdef as definer from pg_proc where proname='reach_operator_key_store'")).rows[0];
   assert.deepEqual(operatorPermissions,{anon:false,authenticated:false,definer:false});
   assert.equal((await store.listOperatorApiKeys()).data.find(row=>row.id===key.id).revokedAt,revoked.revokedAt);
+  await assert.rejects(store.deleteRevokedApiKey(b.id,key.id),{code:'api_key_missing'});
+  await assert.rejects(store.deleteRevokedApiKey(a.id,replacement.id),{code:'api_key_missing'});
+  assert.deepEqual(await store.deleteRevokedApiKey(a.id,key.id),{deleted:true});
+  assert.equal((await store.listApiKeys(a.id)).some(row=>row.id===key.id),false);
   await assert.rejects(store.listOperatorApiKeys(-1),{code:'invalid_offset'});
 });

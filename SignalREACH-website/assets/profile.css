@@ -28,3 +28,40 @@
 [data-page=login] #account-status{margin-top:12px;overflow-wrap:anywhere}[data-page=login] #account-status:empty{display:none}
 [data-page=login] .plan-note{margin-top:10px;padding-top:10px;border-top:1px solid var(--line-soft)}
 @media(max-width:600px){.account-shell .btn,[data-page=login] main .btn{min-height:44px}.account-content h2{font-size:25px}.account-sidebar nav a{min-height:44px}.account-key-row{flex-wrap:wrap}.account-footer{gap:12px;font-size:10px}[data-page=login] .page-hero{padding-top:22px}[data-page=login] .plan-card{padding:16px}[data-page=login] #account-email-form,[data-page=login] #account-code-form{grid-template-columns:minmax(0,1fr)}[data-page=login] .login-input{min-height:44px;font-size:16px}}
+
+/* API key management */
+#profile-api { --danger: #ff9898; }
+[data-theme=light] #profile-api { --danger: #aa3030; }
+#profile-api h2 { letter-spacing: -.035em; margin-bottom: 4px; }
+#profile-api .account-intro { color: var(--muted); font-size: 14px; }
+#profile-api .account-card { padding: clamp(14px, 2vw, 22px); border-radius: 16px; }
+#profile-api label { font-size: 14px; font-weight: 600; margin-bottom: 9px; }
+#profile-api .account-card p { font-size: 13px; color: var(--muted); }
+#profile-api .account-api-endpoint { margin-bottom: 0; border-radius: 16px 16px 0 0; }
+#api-base-url { font-family: ui-monospace, monospace; font-size: 13px; }
+#profile-api .account-endpoints { gap: 7px; padding: 13px 18px; background: var(--bg-deep); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 16px 16px; }
+#profile-api .account-endpoints span { font-size: 10px; margin-right: 6px; color: var(--muted); }
+#profile-api .account-endpoints code { padding: 3px 7px; border-radius: 5px; background: var(--gold-wash); }
+#profile-api .account-key-heading { margin: 26px 0 12px; }
+#profile-api #key-count { display: block; font-size: 13px; letter-spacing: normal; color: var(--muted); }
+#key-feedback:not(:empty) { margin: 0 0 12px; overflow-wrap:anywhere; }
+#api-key-list { background: var(--panel); border-radius: 16px; border: 1px solid var(--line); }
+#api-key-list > p { padding: 20px; }
+#profile-api .account-key-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding: 16px 20px; gap: 12px; }
+#profile-api .account-key-row:first-child { border-top: 0; }
+#profile-api .account-key-row strong { font-size: 15px; }
+#profile-api .account-key-row small { font-size: 12px; line-height: 1.6; }
+#profile-api .account-key-row code { font-size: 13px; color: var(--muted); }
+.key-title { display:flex; align-items:center; gap: 6px 10px; flex-wrap: wrap; }
+.key-title span { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 30px; background: var(--panel-3); color: var(--muted); }
+[data-state=Active] .key-title span { background: var(--gold-wash); color: var(--accent-text); }
+.key-title span::before { display:inline-block; content:''; width:6px; height:6px; margin-right:6px; background: currentColor; border-radius:50%; vertical-align: 1px; }
+.key-delete { display:grid; place-items:center; width:44px; height:44px; background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:11px; cursor:pointer; }
+.key-delete:is(:hover,:focus-visible) { border-color:currentColor; color:var(--danger); }
+.key-delete:disabled { opacity:.5; cursor:wait; }
+@media(max-width:600px) {
+  #profile-api .account-key-row { padding: 14px 12px; gap: 8px; }
+  #profile-api .account-create-row { display:grid; grid-template-columns:minmax(0,1fr); }
+  #profile-api .account-endpoints { padding: 12px; }
+  #profile-api .account-endpoints span { width: 100%; }
+}

@@ -313,7 +313,14 @@ export function createAccountService({config,store,provider,redemptionProvider,b
         fail(403,'website_access_required','Choose a subscription or connect a verified wallet.');
       if(req.method==='GET'&&pathname==='/v1/account/api-keys') {json(res,200,{data:await store.listApiKeys(account.id)});return;}
       if(req.method==='POST'&&pathname==='/v1/account/api-keys') {json(res,201,await store.createApiKey(account.id,body.name));return;}
-      if(req.method==='POST'&&pathname==='/v1/account/api-keys/revoke') {json(res,200,await store.revokeApiKey(account.id,body.id));return;}
+      if(req.method==='POST'&&pathname==='/v1/account/api-keys/revoke') {
+        // Keep the hosted proxy route. A distinct field prevents older servers
+        // from treating deletion as a request to revoke a live key.
+        const result = Object.hasOwn(body,'deleteRevokedId')
+          ? await store.deleteRevokedApiKey(account.id,body.deleteRevokedId)
+          : await store.revokeApiKey(account.id,body.id);
+        json(res,200,result);return;
+      }
       if(req.method==='GET'&&pathname==='/v1/account') {json(res,200,await accountView(await store.account(account.id)));return;}
       if(req.method==='GET'&&pathname==='/v1/usage') {
         const to=requestUrl.searchParams.has('to')?Number(requestUrl.searchParams.get('to')):now();
