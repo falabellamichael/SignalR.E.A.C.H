@@ -1,0 +1,5 @@
+Channel,Product,Destination,Reference,Status,Dependency,Published URL,Referral visits,Notes
+Product Hunt,REACH Studio,https://www.signalreach.ca/reach-studio.html,https://help.producthunt.com/en/articles/17834537-4-build-your-product-page,Drafted,Check live URL and gallery,,,
+AlternativeTo,REACH Studio,https://www.signalreach.ca/reach-studio.html,https://alternativeto.net/faq/,Drafted,Check for an existing listing and confirm releases,,,
+Show HN,REACH Studio,https://github.com/falabellamichael/SignalR.E.A.C.H,https://news.ycombinator.com/showhn.html,Outline ready,Maker writes final post and verifies runnable build,,,
+Social,SimpleRAG,https://www.signalreach.ca/chat-with-pdfs.html,,Drafted,Test two sample PDFs on current version,,,

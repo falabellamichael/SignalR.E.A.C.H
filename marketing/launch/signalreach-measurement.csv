@@ -1,0 +1,8 @@
+Snapshot,Period start,Period end,Sitemap URLs,Indexed URLs,Google impressions,Google clicks,Brand clicks,Nonbrand clicks,Store downloads,Subscription starts,Notes
+Before upload,,,9,,,,,,,,Search Console verification pending
+Upload day,2026-12-14,2026-12-14,28,,,,,,,,"Verified https://www.signalreach.ca/ in Google Search Console. Google processed sitemap.xml and discovered 28 pages. All 28 returned HTTP 200 with matching canonicals. The Dec 4 crawl excluded the homepage for noindex. The Dec 14 live smartphone test fetched it successfully and allowed indexing. Priority crawl requests accepted for homepage, SimpleRAG, REACH Studio, Signal-C, REACH-Docs and shared-mcp-tools.html. Sitewide indexing and performance reports still processing. Blank metrics are unknown."
+Evening check,2026-12-14,2026-12-14,28,27,,,,,,,"Individual Search Console URL inspections confirmed 27 of 28 sitemap URLs indexed, including all six priority pages. Googlebot crawled the homepage at 08:21 and Google selected https://www.signalreach.ca/ as canonical. The 17:27 live test allowed indexing. Google discovered addons.html through the sitemap but had no recorded crawl. Google accepted a priority indexing request for that page. Six other pages link to it. Sitewide indexing and performance reports still processing."
+Day 7,,,,,,,,,,,Inspect exclusions and canonical choices
+Day 14,,,,,,,,,,,Check leading nonbrand queries and pages
+Day 30,,,,,,,,,,,Use complete date windows and mark unavailable data
+Day 58,,,,,,,,,,,Compare two complete 28-day windows if available
