@@ -13,6 +13,22 @@
 </IfModule>
 # END cPanel-generated php ini directives, do not edit
 
+# Consolidate public GET/HEAD requests only. Leave the session bridge and
+# account flows on their original host. THE_REQUEST excludes DirectoryIndex.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTP_HOST} ^(www\.)?signalreach\.ca$ [NC]
+  RewriteCond %{THE_REQUEST} "^(GET|HEAD) /index\.html[? ]"
+  RewriteRule ^index\.html$ https://www.signalreach.ca/ [R=301,L]
+
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{HTTP_HOST} ^(www\.)?signalreach\.ca$ [NC]
+  RewriteCond %{REQUEST_URI} !^/(login|profile|demo|welcome)\.html$ [NC]
+  RewriteCond %{HTTP_HOST} ^signalreach\.ca$ [NC,OR]
+  RewriteCond %{HTTPS} !=on
+  RewriteRule ^([a-z0-9-]+\.(html|xml|txt|json|md))?$ https://www.signalreach.ca/$1 [R=301,L]
+</IfModule>
+
 # Keep deployable page and editor code fresh even when ZIP extraction preserves
 # timestamps. Otherwise a refresh can receive 304 for an older editor build.
 <IfModule mod_headers.c>

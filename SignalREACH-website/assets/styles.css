@@ -68,7 +68,42 @@ html[data-page-hidden=true] *{animation-play-state:paused!important}
 .gemma-center{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}.gemma-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--gold-line);flex-shrink:0}.gemma-bar strong{margin-right:auto;font-size:11px;overflow-wrap:anywhere}
 .gemma-source{flex:1;min-height:0;overflow:auto;white-space:pre;tab-size:2;padding:18px;margin:0;font:12px/1.7 ui-monospace,Consolas,monospace;color:var(--text);background:var(--bg)}
 .gemma-preview{flex:1;min-height:0;background:white;overflow:auto}.gemma-preview iframe{width:100%;height:100%;border:0;display:block}.gemma-small{font-size:10px!important;line-height:1.5;color:var(--muted);margin:9px 12px}.gemma-chat{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--gold-line);overflow:auto}
-.gemma-document{max-width:760px;min-height:100%;margin:auto;padding:clamp(20px,4vw,48px);color:#242321;background:linear-gradient(110deg,#faf8f1,#fff 45%);font:15px/1.7 Georgia,serif;overflow-wrap:anywhere}.gemma-document p{color:inherit;margin:0 0 16px;font:inherit}.gemma-document :is(h1,h2,h3,h4,h5,h6){color:#242321;font-family:Georgia,serif;line-height:1.25;margin:24px 0 12px;letter-spacing:normal}.gemma-document h1{font-size:30px}.gemma-document h2{font-size:23px}.gemma-document h3{font-size:19px}.gemma-document>:first-child{margin-top:0}
+.gemma-preview:has(>.gemma-document){
+  container-type:inline-size;
+  padding:clamp(10px,2%,22px);
+  background:#e7e9eb;
+}
+.gemma-document{
+  box-sizing:border-box;
+  width:100%;
+  max-width:740px;
+  min-height:max(100%,min(129.4cqi,958px));
+  margin:0 auto;
+  padding:clamp(28px,7cqi,62px) clamp(20px,8cqi,68px);
+  background:#fff;
+  border:1px solid #d6d9dd;
+  box-shadow:0 2px 6px rgb(26 36 47 / 8%);
+  color:#343c44;
+  font:400 clamp(14px,2.15cqi,16px)/1.62 "Segoe UI",Arial,sans-serif;
+  overflow-wrap:anywhere;
+}
+.gemma-document :is(h1,h2,h3,h4,h5,h6){color:#182a37;line-height:1.25;letter-spacing:normal}
+.gemma-document h1{
+  margin:1em 0 .45em;
+  padding-bottom:.38em;
+  border-bottom:1px solid #b8c3c8;
+  font:400 clamp(30px,6.4cqi,46px)/1.13 Georgia,serif;
+  letter-spacing:-.035em;
+}
+.gemma-document h2{font-size:1.22em;font-weight:650;margin:1.45em 0 .3em}
+.gemma-document :is(h3,h4,h5,h6){font-size:1em;font-weight:650;margin:1.1em 0 .25em}
+.gemma-document p{color:inherit;font:inherit;margin:0 0 .75em}
+.gemma-document h1:first-child+p{font-size:1.1em;color:#495963;line-height:1.55}
+.gemma-document :is(ul,ol){margin:.35em 0 .85em;padding-inline-start:1.65em}
+.gemma-document li{padding-inline-start:.25em;margin:.25em 0}
+.gemma-document li::marker{color:#506471;font-weight:600}
+.gemma-document>:first-child{margin-top:0}
+.gemma-document>:last-child{margin-bottom:0}
 .gemma-log{overflow:auto;flex:1;min-height:110px;padding:12px 16px}.gemma-log p{font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 14px}.gemma-user{background:var(--gold-wash);padding:10px;border-radius:9px}
 .gemma-thinking{display:flex;align-items:center;gap:12px;flex-shrink:0;padding:10px 16px;color:var(--accent-text);font-size:12px}
 .gemma-thinking-track{display:block;width:90px;height:4px;overflow:hidden;border-radius:8px;background:var(--gold-wash)}
@@ -345,3 +380,5 @@ html[data-motion=off] .gemma-thinking-track:after{animation:none;transform:trans
 @media(prefers-reduced-motion:reduce){.automation-demo *{animation:none!important}}
 @media(max-width:1100px){.automation-demo-grid{grid-template-columns:1fr}.automation-chat{border-right:0;border-bottom:1px solid var(--line)}.automation-messages{height:320px}}
 @media(max-width:600px){.automation-use-cases{grid-template-columns:1fr}.automation-use-cases>div{padding:18px}.automation-demo-header,.automation-demo-note,.automation-controls{padding:14px}.automation-track{padding:12px;gap:5px}.automation-track li{font-size:10px;gap:5px}.automation-track li>span{width:20px;height:20px}.automation-messages{padding:14px}.automation-controls .btn{font-size:11px;padding:10px 12px}.automation-prompt{padding:18px}.automation-bubble{margin-right:8px}.automation-user{margin-left:8px;margin-right:0}}
+
+.model-chain{margin:36px 0}.model-chain>p{margin:8px 0 18px}.model-chain ol{list-style:none;padding:0}.model-chain code{display:block;margin-top:12px;color:var(--accent-text)}

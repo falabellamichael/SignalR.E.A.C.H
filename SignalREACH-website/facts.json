@@ -1,0 +1,47 @@
+{
+  "name": "SignalREACH",
+  "url": "https://www.signalreach.ca/",
+  "apps": [
+    {
+      "name": "REACH Studio",
+      "description": "Keep project files, chats, and agent teams in one desktop workspace. Give a team a brief and review its work alongside your files.",
+      "url": "https://www.signalreach.ca/reach-studio.html"
+    },
+    {
+      "name": "Signal-C",
+      "description": "Write and edit code, then switch to the Agents workspace to plan a change or follow up on a coding session.",
+      "url": "https://www.signalreach.ca/signal-c.html"
+    },
+    {
+      "name": "REACH-Docs",
+      "description": "Draft a letter, build a spreadsheet, or prepare slides. Ask the assistant for a revision while you work in the document.",
+      "url": "https://www.signalreach.ca/reach-docs.html"
+    },
+    {
+      "name": "SimpleRAG",
+      "description": "Search your PDF library and ask questions about the documents. Use a local model to work with your files offline.",
+      "url": "https://www.signalreach.ca/simplerag.html"
+    }
+  ],
+  "plan": {
+    "name": "REACH Plus",
+    "monthlyCAD": 25,
+    "taxIncluded": true,
+    "url": "https://www.signalreach.ca/subscription.html"
+  },
+  "catalog": {
+    "asOf": "2026-12-11",
+    "pricePerServerCAD": 1.99,
+    "servers": [
+      "Vivaldi",
+      "Vivaldi Mobile",
+      "Proton Mail",
+      "Local CLI",
+      "Thunderbird",
+      "Proton Calendar"
+    ],
+    "url": "https://www.signalreach.ca/addons.html"
+  },
+  "guides": "https://www.signalreach.ca/guides.html",
+  "aiDisclosure": "https://www.signalreach.ca/ai-disclosure.html"
+}

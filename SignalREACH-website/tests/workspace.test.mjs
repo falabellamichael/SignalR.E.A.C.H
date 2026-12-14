@@ -7,6 +7,28 @@ vm.runInContext(readFileSync(new URL('../assets/workspace-core.js', import.meta.
 const core = context.SignalREACHWorkspaceCore;
 const starter = () => ({...core.starter});
 const edit = files => JSON.stringify({message:'Updated', files});
+test('Qwen prefers PetPigFarm, falls back to eligible AMD, and respects account and cancellation errors', async () => {
+  const amd = {id:'qwen4-35b'}, nvidia = {id:'qwen4-35b-petpig'};
+  const both = {data:[amd,nvidia]}, messages = [{role:'user',content:'Hello'}];
+  assert.equal(await core.requestQwen(both, messages, async id => id), nvidia.id);
+  assert.equal(await core.requestQwen({data:[amd]}, messages, async id => id), amd.id);
+  assert.equal(await core.requestQwen({data:[amd,{...nvidia,max_input_bytes:1}]}, messages, async id => id), amd.id);
+  await assert.rejects(core.requestQwen({data:[]}, messages, assert.fail), /not currently available/);
+  const calls = [];
+  await core.requestQwen(both, messages, async id => {
+    calls.push(id);
+    if (id === nvidia.id) return core.readJSON(new Response('{"error":{"code":"provider_rejected"}}',{status:502}));
+  });
+  assert.deepEqual(calls,[nvidia.id,amd.id]);
+  for (const error of [new DOMException('Stopped','AbortError'), {status:403}, {status:402}, {status:429}, {status:503,code:'account_storage_unavailable'}]) {
+    const attempts = [];
+    await assert.rejects(core.requestQwen(both, messages, async id => {
+      attempts.push(id);
+      throw error;
+    }), e => e === error);
+    assert.deepEqual(attempts,[nvidia.id]);
+  }
+});
 test('project starts with three files and allows additional generated files', () => {
   assert.deepEqual(Object.keys(core.validate(starter())).sort(), ['app.js', 'index.html', 'style.css']);
   const proposal = core.proposal(edit([{path:'components/theme.js',content:'export const theme="light";'}, {path:'art.svg',content:'<svg/>'}]),starter());
@@ -152,6 +174,24 @@ test('bounded network reader rejects errors, oversized and malformed responses',
   await assert.rejects(core.readJSON(new Response('{}',{status:402})), /exhausted/);
   await assert.rejects(core.readJSON(new Response('x'.repeat(100)), 10), /limit/);
   await assert.rejects(core.readJSON(new Response('<html>bad gateway</html>')), /unreadable/);
+});
+test('website stream previews only complete files and handles split UTF-8, CRLF, and nested fences', async () => {
+  const content = ['````file:index.html\n<h1>Café</h1>\n```\n', '````\n```file:style.css\nbody{}\n```'];
+  const events = content.map((part, index) => 'data: ' + JSON.stringify({choices:[{
+    delta:{content:part}, finish_reason:index === 1 ? 'stop' : null
+  }]}) + '\r\n\r\n');
+  const wire = new TextEncoder().encode(events.join('') + 'data: [DONE]\r\n\r\n');
+  let offset = 0;
+  const body = new ReadableStream({pull(controller) {
+    if (offset === wire.length) return controller.close();
+    controller.enqueue(wire.slice(offset, ++offset));
+  }});
+  const blocks = [];
+  const reply = await core.readWebsiteReply(new Response(body,{headers:{'content-type':'text/event-stream'}}), block => blocks.push(block));
+  assert.equal(blocks.length,1);
+  assert.equal(core.proposal(blocks[0],starter()).files['index.html'],'<h1>Café</h1>\n```');
+  assert.equal(core.proposal(reply,starter()).files['style.css'],'body{}');
+  await assert.rejects(core.readWebsiteReply(new Response(events[0],{headers:{'content-type':'text/event-stream'}}),assert.fail),/incomplete/);
 });
 test('preview runner and parent preserve the opaque sandbox boundary', () => {
   const ui=readFileSync(new URL('../assets/workspace-ui.js',import.meta.url),'utf8');

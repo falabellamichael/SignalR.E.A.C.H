@@ -1,0 +1,31 @@
+# SignalREACH
+
+> Desktop tools for projects, code, office documents and PDF search.
+
+- [AI Workspace for Agents, Code and Documents](https://www.signalreach.ca/) — Explore SignalREACH apps for AI agent teams, coding, office documents and PDF search. See how connected tools follow your account across supported apps.
+- [Compare AI Apps for Projects, Code, Office and PDFs](https://www.signalreach.ca/platform.html) — Choose between REACH Studio, Signal-C, REACH-Docs and SimpleRAG for your project. Compare workflows and see how to reuse connected tools.
+- [AI Integrations and OpenAI-Compatible API Examples](https://www.signalreach.ca/integrations.html) — Connect an AI client to REACH. Explore supported integrations, streaming chat examples, model selection and connection troubleshooting.
+- [AI Automation and Setup Guides](https://www.signalreach.ca/docs.html) — Follow a simulated email workflow, open a project in REACH Studio, connect a model endpoint and troubleshoot your first request.
+- [About the SignalREACH Open-Source Project](https://www.signalreach.ca/about.html) — Meet the project behind REACH Studio and learn how its open-source tools connect AI models, desktop projects and other applications.
+- [Download REACH Studio for Windows and Find Releases](https://www.signalreach.ca/download.html) — Find the Microsoft Store listing for Windows, check available desktop releases on GitHub or follow the REACH Studio source setup guide.
+- [REACH Plus Pricing and Included AI Models](https://www.signalreach.ca/subscription.html) — Review REACH Plus at CAD $25 per month including tax, explore the included AI models and see how to subscribe with your REACH account.
+- [MCP Server Add-ons for Email, Calendar and Browsing](https://www.signalreach.ca/addons.html) — Explore Proton Mail, Thunderbird, Vivaldi and other MCP tools. Learn which connections follow your REACH account and which need a paired device.
+- [REACH Studio](https://www.signalreach.ca/reach-studio.html) — Keep project files, chats, and agent teams in one desktop workspace. Give a team a brief and review its work alongside your files.
+- [Signal-C](https://www.signalreach.ca/signal-c.html) — Write and edit code, then switch to the Agents workspace to plan a change or follow up on a coding session.
+- [REACH-Docs](https://www.signalreach.ca/reach-docs.html) — Draft a letter, build a spreadsheet, or prepare slides. Ask the assistant for a revision while you work in the document.
+- [SimpleRAG](https://www.signalreach.ca/simplerag.html) — Search your PDF library and ask questions about the documents. Use a local model to work with your files offline.
+- [Review a project with an AI agent team](https://www.signalreach.ca/ai-agent-teams.html) — Give two REACH Studio agents different jobs on the same project, then reconcile their findings before anyone edits a file.
+- [Review a code change with Signal-C](https://www.signalreach.ca/ai-code-review.html) — Use a small validation bug to turn an AI code review into a test you can run before accepting a change.
+- [Turn project notes into an AI-assisted client update](https://www.signalreach.ca/ai-office-documents.html) — Use REACH-Docs to turn the same short brief into a letter, a cost table and one slide while keeping dates and prices consistent.
+- [Chat with PDFs and check the source passages](https://www.signalreach.ca/chat-with-pdfs.html) — Compare two quotes in SimpleRAG and verify each answer against the original PDF, including what the supplier left out.
+- [Set up offline PDF search with local models](https://www.signalreach.ca/offline-pdf-search.html) — Check the parts of a SimpleRAG workflow that can use separate model connections before relying on it without internet access.
+- [What is an MCP server? A mailbox example](https://www.signalreach.ca/mcp-servers.html) — Model Context Protocol (MCP) gives an AI app a common way to discover and call tools. A mail search shows what each part does.
+- [Use the same MCP tools across REACH apps](https://www.signalreach.ca/shared-mcp-tools.html) — Find a delivery date in REACH Studio and check it again while writing in REACH-Docs with the same account.
+- [Look up a Proton Mail message with an AI assistant](https://www.signalreach.ca/proton-mail-mcp.html) — Use a connected Proton Mail tool in REACH to find a message, check the facts and draft a reply for review.
+- [Automate a client email draft with a review step](https://www.signalreach.ca/ai-automation.html) — Try a simulated email workflow in the browser, then adapt its review step to your own business process.
+- [Connect an OpenAI-compatible endpoint to REACH Studio](https://www.signalreach.ca/connect-ai-endpoint.html) — Check the base URL, model ID and access settings with one short request before opening a project or enabling tools.
+- [Practical AI guides](https://www.signalreach.ca/guides.html) — Choose a walkthrough for a project, a coding task, an office document or a PDF. Each includes a prompt you can try.
+- [SignalREACH questions and answers](https://www.signalreach.ca/answers.html) — Find the right app, compare local and hosted models and learn what happens when you switch between REACH apps.
+- [SignalREACH product facts](https://www.signalreach.ca/facts.html) — Find the names, roles and official links for the four SignalREACH apps, REACH Plus and the MCP server catalog.
+- [How SignalREACH uses AI](https://www.signalreach.ca/ai-disclosure.html) — Learn which examples are scripted, when a request goes to a model and what to review before you connect files or other tools.
+- [SignalREACH website updates](https://www.signalreach.ca/changelog.html) — See what changed in the app directory, guides and MCP catalog. Follow the release links for desktop software updates.

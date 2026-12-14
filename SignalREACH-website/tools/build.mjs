@@ -30,9 +30,13 @@ for (const name of ['index.html', 'demo.html']) {
   await writeFile(index, (await readFile(index, 'utf8')).replace(/workspace-ui\.js\?v=[\w.-]+/g,
     `workspace-ui.js?v=${await hash(previewHost)}`));
 }
+const sitemap = await readFile(path.join(root, 'sitemap.xml'), 'utf8');
+const publicPages = Array.from(sitemap.matchAll(/<loc>https:\/\/www\.signalreach\.ca\/([a-z0-9-]+\.html)<\/loc>/g), m => m[1]);
+if (!publicPages.includes('guides.html')) throw new Error('Generate the public pages with tools/discovery.py first.');
 await rm(out, {recursive:true,force:true});
 await mkdir(out, {recursive:true});
-for (const name of ['index.html','welcome.html','demo.html','platform.html','integrations.html','docs.html','about.html','download.html','subscription.html','login.html','profile.html','privacy.html','tty-privacy.html','robots.txt','sitemap.xml','.htaccess','assets']) {
+for (const name of [...publicPages,'index.html','welcome.html','demo.html','login.html','profile.html','tty-privacy.html','robots.txt','sitemap.xml','facts.json','llms.txt','browser-session.php','.htaccess','assets']) {
   await cp(path.join(root,name),path.join(out,name),{recursive:true});
 }
+await cp(path.join(root,'tools/public-agent-guide.md'),path.join(out,'agents.md'));
 console.log('Static deployment files created in dist/. Upload its contents to a static host.');

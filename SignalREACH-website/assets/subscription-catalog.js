@@ -5,6 +5,10 @@
   const status = document.getElementById('subscription-model-status');
   if (!list || !status) return;
 
+  // Refresh the published catalog without introducing account-specific offerings.
+  const publicNames = new Map(Array.from(list.querySelectorAll('[data-public-model]'),
+    row => [row.dataset.publicModel, row.querySelector('b').textContent]));
+
   function modelRole(capabilities = {}) {
     switch (capabilities.endpoint) {
       case '/v1/embeddings': return 'Embeddings';
@@ -45,9 +49,9 @@
   }
 
   try {
-    const response = await fetch('https://unbent-semicolon-hermit.ngrok-free.dev/v1/account/config', {
+    const response = await fetch('https://192-102-139-28.sslip.io/v1/account/config', {
       method: 'GET',
-      headers: {Accept: 'application/json', 'ngrok-skip-browser-warning': '1'},
+      headers: {Accept: 'application/json'},
       credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error',
       signal: AbortSignal.timeout(6000)
     });
@@ -58,10 +62,10 @@
     for (const model of config.redemptionModels) {
       if (!model || typeof model.id !== 'string' || !model.id.trim()
         || (model.access !== undefined && typeof model.access !== 'string')) return;
-      if (model.access !== 'requests') continue;
+      if (model.access !== 'requests' || !publicNames.has(model.id)) continue;
       if (typeof model.name !== 'string' || !model.name.trim()
         || (model.capabilities !== undefined && (!model.capabilities || typeof model.capabilities !== 'object' || Array.isArray(model.capabilities)))) return;
-      rows.push(modelRow(model));
+      rows.push(modelRow({...model, name: publicNames.get(model.id)}));
     }
     list.replaceChildren(...rows);
     status.textContent = 'From the REACH subscription service. Your account determines which models you can use.'

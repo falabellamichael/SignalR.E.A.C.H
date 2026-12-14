@@ -3,11 +3,30 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {webcrypto} from 'node:crypto';
+const transport = readFileSync(new URL('../assets/browser-session.js', import.meta.url), 'utf8');
 const source = readFileSync(new URL('../assets/account.js', import.meta.url), 'utf8');
 const pendingKey = 'signalreach.account.pending';
 const sessionKey = 'signalreach.account.session';
-const origin = 'https://unbent-semicolon-hermit.ngrok-free.dev';
+const origin = 'https://192-102-139-28.sslip.io';
 const flowId = 'a'.repeat(64);
+test('cPanel restores the browser session with first-party cookies and sends no bearer from JavaScript', async () => {
+  const marker='a'.repeat(32), calls=[], saved=new Map();
+  const ctx={location:new URL('https://www.signalreach.ca/profile.html'), document:{cookie:'__Host-reach-device='+marker},
+    localStorage:{setItem:(k,v)=>saved.set(k,v),getItem:k=>saved.get(k)},crypto:webcrypto,
+    sessionStorage:{removeItem(){},getItem(){return '{"accessToken":"old-tab-token"}';}},
+    fetch:(url,opts)=>{calls.push({url,...opts});}};
+  vm.runInNewContext(transport,ctx);
+  const session=ctx.ReachBrowserSession, handle=session.current();
+  session.save(handle);
+  await session.request('/v1/account',handle,{method:'GET'});
+  assert.equal(calls[0].credentials,'same-origin');
+  assert.equal(calls[0].url,'browser-session.php?path=%2Fv1%2Faccount');
+  assert.equal(calls[0].headers['X-Reach-Device'],marker);
+  assert.equal(calls[0].headers.Authorization,undefined);
+  ctx.document.cookie='';
+  assert.equal(session.current(),'');
+  assert.throws(()=>session.save(handle),/first-party cookies/);
+});
 const started = () => ({body: {flowId, expiresAt: new Date(Date.now() + 600000).toISOString(), loginUrl: `${origin}/wallet/connect#flow=${flowId}`}});
 const configured = () => ({body: {chainId: 1, emailLogin: true}});
 const settle = () => new Promise(resolve => setTimeout(resolve, 30));
@@ -25,10 +44,10 @@ function harness({search = '', hash = '', stored = {}, responses = [], page = 'l
     btoa: value => Buffer.from(value, 'binary').toString('base64'),
     fetch: async (url, options) => { calls.push({url, ...options}); const next = responses.shift(); if (!next) throw new Error('Unexpected request'); if (next.gate) await next.gate; if (next.error) throw next.error; return {ok: !next.status || next.status >= 200 && next.status < 300, status: next.status || 200, json: async () => next.body}; }
   };
-  vm.runInNewContext(source, context);
+  vm.runInNewContext(transport + '\n' + source, context);
   return {storage, calls, redirects, nodes, click: id => handlers[id + 'click'](), submit: (id = '#api-key-form') => handlers[id + 'submit']({preventDefault() {}}), start: () => handlers['#account-signinclick']()};
 }
-test('fresh PKCE flow stays on the website and every account request skips the ngrok warning', async () => {
+test('fresh PKCE flow stays on the website and every request uses the REACH account service', async () => {
   const h = harness({responses: [started(), configured()]});
   await h.start();
   const body = JSON.parse(h.calls[0].body), pending = JSON.parse(h.storage.get(pendingKey));
@@ -42,7 +61,7 @@ test('fresh PKCE flow stays on the website and every account request skips the n
   assert.equal(h.nodes.get('#account-login-options').hidden, false);
   assert.equal(h.nodes.get('#account-email-form').hidden, false);
   for (const call of h.calls) {
-    assert.equal(call.headers['ngrok-skip-browser-warning'], 'true');
+    assert.equal(new URL(call.url).origin, origin);
     assert.equal(call.redirect, 'error');
     assert.equal(call.credentials, 'omit');
   }
@@ -149,7 +168,7 @@ test('email login verifies and exchanges proof with the warning header, then ret
   assert.equal(h.storage.has(pendingKey), false);
   assert.equal(JSON.parse(h.storage.get(sessionKey)).accessToken, 'email-session');
   assert.deepEqual(h.redirects, ['subscription.html']);
-  assert.ok(h.calls.every(call => call.headers['ngrok-skip-browser-warning'] === 'true'));
+  assert.ok(h.calls.every(call => new URL(call.url).origin === origin));
 });
 
 test('invalid email code stays retryable, and duplicate submissions do not send another code', async () => {
@@ -253,7 +272,7 @@ test('Studio email approval preserves website state and leaves the PKCE exchange
   assert.deepEqual(h.redirects, []);
   assert.equal(h.nodes.get('#account-login-options').hidden, true);
   assert.match(h.nodes.get('#account-status').textContent, /Return to REACH Studio/);
-  assert.ok(h.calls.every(call => call.headers['ngrok-skip-browser-warning'] === 'true'));
+  assert.ok(h.calls.every(call => new URL(call.url).origin === origin));
 });
 
 test('Studio wallet sign-in and wallet linking approve the supplied flow without a website session', async () => {

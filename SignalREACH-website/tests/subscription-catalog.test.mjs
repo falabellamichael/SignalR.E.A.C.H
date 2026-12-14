@@ -15,6 +15,8 @@ class Element {
 async function load({body, ok = true, error, invalidJson, section = true} = {}) {
   const list = new Element('ul'), status = new Element('p'), original = new Element('li');
   list.append(original);
+  list.querySelectorAll = () => ['chat','vectors','rerank','decision','plain-chat','future','unclassified','no-capabilities','invalid','valid']
+    .map(id => ({dataset: {publicModel: id}, querySelector: () => ({textContent: id === 'chat' ? '<b>Qwen & more</b>' : id})}));
   status.textContent = 'Catalog checked on November 23, 2026.';
   const calls = [];
   let timeout;
@@ -39,8 +41,8 @@ test('requests public account configuration as a guest only when the catalog sec
   const {calls, timeout, signal} = await load({body: {redemptionModels: []}});
   assert.equal(calls.length, 1);
   const [{url, options}] = calls;
-  assert.equal(url, 'https://unbent-semicolon-hermit.ngrok-free.dev/v1/account/config');
-  assert.deepEqual({...options.headers}, {Accept: 'application/json', 'ngrok-skip-browser-warning': '1'});
+  assert.equal(url, 'https://192-102-139-28.sslip.io/v1/account/config');
+  assert.deepEqual({...options.headers}, {Accept: 'application/json'});
   assert.deepEqual([options.method, options.credentials, options.referrerPolicy, options.redirect, options.cache],
     ['GET', 'omit', 'no-referrer', 'error', 'no-store']);
   assert.equal(options.signal, signal);
@@ -51,6 +53,7 @@ test('requests public account configuration as a guest only when the catalog sec
 test('renders only request models, using explicit operations, literal names and positive integer context lengths', async () => {
   const request = (id, capabilities, name = id) => ({id, name, access: 'requests', capabilities});
   const {list, status} = await load({body: {redemptionModels: [
+    request('unpublished', {chat: true}),
     request('chat', {outputTokenLimit: true, automaticOutput: true, jsonSchema: false, context_window: 163840}, '<b>Qwen & more</b>'),
     {id: 'prepaid', name: 'Priced separately', pricing: {}},
     request('vectors', {chat: false, embedding: true, endpoint: '/v1/embeddings', context_window: 8192}),

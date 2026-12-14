@@ -63,15 +63,6 @@
     "href": "https://github.com/falabellamichael/SignalR.E.A.C.H#desktop-tray-macos-windows-and-linux"
   },
   {
-    "id": "codegpt",
-    "name": "CodeGPT",
-    "category": "Bridges",
-    "mark": "{ }",
-    "description": "The existing UI includes a CodeGPT economy-model provider option.",
-    "detail": "This route depends on the host’s CodeGPT setup and available model catalog. Provider subscriptions and model access rules still apply.",
-    "href": "https://github.com/falabellamichael/SignalR.E.A.C.H#codegpt-economy-models"
-  },
-  {
     "id": "relay",
     "name": "REACH relay",
     "category": "Endpoints",
@@ -79,5 +70,104 @@
     "description": "Connect compatible clients to the endpoint managed by your host.",
     "detail": "Host-managed API keys and the configured model catalog determine access. Use the local or hosted URL supplied by the operator.",
     "href": "docs.html#endpoint"
+  },
+  {
+    "id": "signal-c",
+    "name": "Signal-C",
+    "category": "Editors",
+    "mark": "SC",
+    "description": "Write and edit code, then switch to the Agents workspace to plan a change or follow up on a coding session.",
+    "detail": "Choose REACH Subscription in the app to use models and connected tools available to your account.",
+    "href": "platform.html#signal-c"
+  },
+  {
+    "id": "reach-docs",
+    "name": "REACH-Docs",
+    "category": "Workspaces",
+    "mark": "D",
+    "description": "Draft a letter, build a spreadsheet, or prepare slides. Ask the assistant for a revision while you work in the document.",
+    "detail": "Choose REACH Subscription in the app to use models and connected tools available to your account.",
+    "href": "platform.html#reach-docs"
+  },
+  {
+    "id": "mcp-vivaldi",
+    "name": "Vivaldi",
+    "category": "MCP servers",
+    "mark": "V",
+    "description": "Browse a page and inspect its contents with the desktop browser connection.",
+    "detail": "Use this MCP server from supported REACH apps signed in to the same subscription account. The catalog lists each server at CAD $1.99.",
+    "href": "addons.html#addon-servers"
+  },
+  {
+    "id": "mcp-vivaldi-mobile",
+    "name": "Vivaldi Mobile",
+    "category": "MCP servers",
+    "mark": "V",
+    "description": "Find a message or look up a calendar event through the connected Vivaldi service. Browser actions depend on the paired device.",
+    "detail": "Use this MCP server from supported REACH apps signed in to the same subscription account. The catalog lists each server at CAD $1.99.",
+    "href": "addons.html#addon-servers"
+  },
+  {
+    "id": "mcp-proton-mail",
+    "name": "Proton Mail",
+    "category": "MCP servers",
+    "mark": "P",
+    "description": "Search a connected mailbox, read a message, or prepare a reply from your REACH conversation.",
+    "detail": "Use this MCP server from supported REACH apps signed in to the same subscription account. The catalog lists each server at CAD $1.99.",
+    "href": "addons.html#addon-servers"
+  },
+  {
+    "id": "mcp-local-cli",
+    "name": "Local CLI",
+    "category": "MCP servers",
+    "mark": "L",
+    "description": "Work with GitHub repositories and Hugging Face resources through the connected desktop command-line tools.",
+    "detail": "Use this MCP server from supported REACH apps signed in to the same subscription account. The catalog lists each server at CAD $1.99.",
+    "href": "addons.html#addon-servers"
+  },
+  {
+    "id": "mcp-thunderbird",
+    "name": "Thunderbird",
+    "category": "MCP servers",
+    "mark": "T",
+    "description": "Work with email, address book contacts, and calendar events through the connected desktop app.",
+    "detail": "Use this MCP server from supported REACH apps signed in to the same subscription account. The catalog lists each server at CAD $1.99. December 11 catalog check: desktop bridge was offline.",
+    "href": "addons.html#addon-servers"
+  },
+  {
+    "id": "mcp-proton-calendar",
+    "name": "Proton Calendar",
+    "category": "MCP servers",
+    "mark": "P",
+    "description": "Look up events and manage a schedule in a connected Proton calendar.",
+    "detail": "Use this MCP server from supported REACH apps signed in to the same subscription account. The catalog lists each server at CAD $1.99. December 11 catalog check: calendar connection was unavailable.",
+    "href": "addons.html#addon-servers"
+  },
+  {
+    "id": "embeddings",
+    "name": "BGE-M3 embeddings",
+    "category": "Endpoints",
+    "mark": "E",
+    "description": "Find related passages by comparing vectors for your question and documents.",
+    "detail": "Send text to /v1/embeddings with the subscription model ID bge-m3.",
+    "href": "subscription.html#model-chain-title"
+  },
+  {
+    "id": "reranking",
+    "name": "BGE reranking",
+    "category": "Endpoints",
+    "mark": "R",
+    "description": "Order search results by how well each passage answers a question.",
+    "detail": "Send a query and candidate passages to /v1/rerank with the model ID bge-reranker-v2-m3.",
+    "href": "subscription.html#model-chain-title"
+  },
+  {
+    "id": "decisions",
+    "name": "D3 Nano decision scoring",
+    "category": "Endpoints",
+    "mark": "D3",
+    "description": "Evaluate selected evidence against the criteria in your app.",
+    "detail": "Use the subscription decision endpoint /v1/decisions with the model ID d3-nano.",
+    "href": "subscription.html#model-chain-title"
   }
 ]

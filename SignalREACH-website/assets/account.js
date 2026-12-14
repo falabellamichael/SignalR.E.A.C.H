@@ -1,13 +1,12 @@
-/* Account sessions stay in this tab. Provider credentials never enter this site. */
+/* The hosted website remembers the signed-in device. Provider credentials never enter this site. */
 (() => {
   'use strict';
-  const ORIGIN = 'https://unbent-semicolon-hermit.ngrok-free.dev';
-  const SESSION = 'signalreach.account.session';
+  const ORIGIN = 'https://192-102-139-28.sslip.io';
+  const sessions = globalThis.ReachBrowserSession;
   const PENDING = 'signalreach.account.pending';
   const $ = selector => document.querySelector(selector);
   const message = text => { const node = $('#account-status'); if (node) node.textContent = text; };
   const read = key => { try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; } };
-  const clearSession = () => sessionStorage.removeItem(SESSION);
   const access = result => result.access || result.account?.access || result.data?.access || {};
   const accountDestination = result => access(result).website === true ? 'profile.html#info' : 'login.html?restricted=1';
   let signIn = null, signInBusy = false;
@@ -17,7 +16,7 @@
     return url;
   }
   async function startCheckout() {
-    const token = read(SESSION)?.accessToken;
+    const token = sessions.current();
     if (!token) { location.assign('login.html?subscribe=1'); return; }
     const button = $('#subscription-checkout');
     button.disabled = true;
@@ -32,14 +31,14 @@
   }
   function showOnboarding() {
     $('#account-onboarding').hidden = false;
-    $('#account-signin').hidden = !!read(SESSION)?.accessToken;
+    $('#account-signin').hidden = !!sessions.current();
     message('Profile access requires an active subscription or a verified wallet. Email verification alone does not unlock your profile.');
   }
   async function linkWallet() {
-    if (!read(SESSION)?.accessToken) { await startLogin(); return; }
+    if (!sessions.current()) { await startLogin(); return; }
     const button = $('#account-link-wallet'); button.disabled = true;
     try {
-      const result = await request('/v1/account/link-wallet', {}, read(SESSION)?.accessToken);
+      const result = await request('/v1/account/link-wallet', {}, sessions.current());
       // A bound-account flow does not exchange PKCE proof or replace this tab's session.
       await prepareSignIn(result, true);
     } catch (error) { message(error.message); button.disabled = false; }
@@ -47,15 +46,15 @@
   const encode = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const random = () => encode(crypto.getRandomValues(new Uint8Array(32)));
   async function request(path, body, token) {
-    const response = await fetch(ORIGIN + path, {
-      method: body === undefined ? 'GET' : 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
-      headers: { 'ngrok-skip-browser-warning': 'true', ...(body === undefined ? {} : {'Content-Type': 'application/json'}), ...(token ? {Authorization: `Bearer ${token}`} : {}) },
+    const response = await sessions.request(path, token, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { ...(body === undefined ? {} : {'Content-Type': 'application/json'}) },
       ...(body === undefined ? {} : {body: JSON.stringify(body)})
     });
     let data;
     try { data = await response.json(); } catch { throw new Error('The account service did not return a valid response. Please retry.'); }
     if (!response.ok) {
-      if (response.status === 401 && token) { clearSession(); location.replace('login.html?expired=1'); }
+      if (response.status === 401 && token && sessions.current() === token) { sessions.clear(token); location.replace('login.html?expired=1'); }
       const error = new Error(data.error?.message || data.message || 'The account service could not complete this request.');
       error.status = response.status;
       throw error;
@@ -64,10 +63,11 @@
       // Remember only that an account was used, never its identity or credentials.
       try { localStorage.setItem('signalreach.account.known', '1'); } catch (_) { /* Optional navigation preference. */ }
     }
+    if (path === '/v1/auth/exchange' && typeof data.browserSession === 'string') data.accessToken = 'browser:' + data.browserSession;
     return data;
   }
   function updateNavigation() {
-    if (!read(SESSION)?.accessToken) return;
+    if (!sessions.current()) return;
     document.querySelectorAll('.nav-actions a[href="login.html"]').forEach(link => { link.href = 'profile.html'; link.textContent = 'Profile'; });
   }
   async function prepareSignIn(result, linking = false, external = false) {
@@ -98,7 +98,7 @@
       return;
     }
     if (current.linking) {
-      const account = await request('/v1/account', undefined, read(SESSION)?.accessToken);
+      const account = await request('/v1/account', undefined, sessions.current());
       location.replace(accountDestination(account));
       return;
     }
@@ -112,7 +112,7 @@
       if (!result.accessToken) throw new Error('Sign-in is still pending. Please try again.');
       current.accessToken = result.accessToken;
     }
-    sessionStorage.setItem(SESSION, JSON.stringify({accessToken: current.accessToken}));
+    sessions.save(current.accessToken);
     const account = await request('/v1/account', undefined, current.accessToken);
     sessionStorage.removeItem(PENDING);
     location.replace(pending.subscribe ? 'subscription.html' : accountDestination(account));
@@ -130,7 +130,7 @@
     } catch (error) {
       if (error.status === 410) {
         signIn = null; if (!current.external) sessionStorage.removeItem(PENDING);
-        $('#account-login-options').hidden = true; $('#account-signin').hidden = current.external || !!read(SESSION)?.accessToken;
+        $('#account-login-options').hidden = true; $('#account-signin').hidden = current.external || !!sessions.current();
         $('#account-signin').disabled = false;
         $('#account-link-wallet').disabled = false;
       }
@@ -252,18 +252,18 @@
       try {
         const result = await request('/v1/auth/exchange', {flowId: pending.flowId, state: pending.state, codeVerifier: pending.codeVerifier});
         if (!result.accessToken) throw new Error('Sign-in has not been approved. Please retry and complete the wallet signature or email code.');
-        sessionStorage.setItem(SESSION, JSON.stringify({accessToken: result.accessToken}));
+        sessions.save(result.accessToken);
         sessionStorage.removeItem(PENDING);
         const account = await request('/v1/account', undefined, result.accessToken);
         location.replace(pending.subscribe ? 'subscription.html' : accountDestination(account));
       } catch (error) {
-        clearSession(); sessionStorage.removeItem(PENDING);
-        message(`${error.message} Please start a fresh sign-in.`);
+        if (error.status === 410 || !sessions.current()) sessionStorage.removeItem(PENDING);
+        message(sessions.current() ? error.message : `${error.message} Please start a fresh sign-in.`);
         $('#account-signin').disabled = false;
       }
-    } else if (read(SESSION)?.accessToken) {
+    } else if (sessions.current()) {
       try {
-        const account = await request('/v1/account', undefined, read(SESSION).accessToken);
+        const account = await request('/v1/account', undefined, sessions.current());
         if (new URLSearchParams(location.search).has('subscribe')) location.replace('subscription.html');
         else if (access(account).website === true) location.replace('profile.html#info');
         else showOnboarding();
@@ -274,8 +274,12 @@
   const text = (id, value) => { const node = $(id); if (node) node.textContent = value == null || value === '' ? 'Not available' : String(value); };
   const date = value => { const parsed = new Date(value); return value && !Number.isNaN(+parsed) ? parsed.toLocaleString() : 'Not available'; };
   async function profile() {
-    const token = read(SESSION)?.accessToken;
+    const token = sessions.current();
     if (!token) { location.replace('login.html'); return; }
+    const recheckDevice = () => { if (sessions.current() !== token) location.replace('profile.html'); };
+    window.addEventListener('storage', recheckDevice);
+    window.addEventListener('pageshow', recheckDevice);
+    window.addEventListener('focus', recheckDevice);
     const baseUrl = $('#api-base-url');
     if (baseUrl) {
       baseUrl.value = ORIGIN + '/v1';
@@ -305,7 +309,7 @@
     $('#account-retry').addEventListener('click', () => location.reload());
     $('#account-signout').addEventListener('click', async event => {
       event.currentTarget.disabled = true;
-      try { await request('/v1/auth/logout', {}, token); clearSession(); sessionStorage.removeItem(PENDING); clearSecret(); location.replace('login.html'); }
+      try { await request('/v1/auth/logout', {}, token); sessions.clear(token); sessionStorage.removeItem(PENDING); clearSecret(); location.replace('login.html'); }
       catch (error) { message(`Sign-out failed: ${error.message}`); event.currentTarget.disabled = false; }
     });
     async function loadKeys() {

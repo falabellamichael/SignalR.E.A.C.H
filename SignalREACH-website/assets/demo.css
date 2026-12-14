@@ -10,10 +10,42 @@ html:has(.demo-page){height:100%;scroll-behavior:auto;scroll-padding-top:0}
 .demo-page :is(.gemma-source,.gemma-preview,.gemma-log,.gemma-chat,.gemma-review,.gemma-explorer){overscroll-behavior:contain;scrollbar-width:thin}
 .demo-page .gemma-log{min-height:80px}
 .demo-page .gemma-form textarea{max-height:120px}
+.assistant-header{justify-content:space-between;padding:13px 16px;background:var(--panel)}
+.assistant-identity{display:grid;gap:2px;border-inline-start:3px solid var(--accent-text);padding-inline-start:10px}
+.assistant-identity strong{font-size:15px;line-height:1.25;letter-spacing:-.015em}
+.assistant-identity small{font-size:11px;color:var(--muted)}
+.demo-page .gemma-log{padding:14px;min-width:0}
+.assistant-message{margin:0 0 12px;padding:1px 2px}
+.message-author{display:block;margin-bottom:4px;color:var(--muted);font-size:11px;font-weight:600}
+.gemma-log .assistant-message p{margin:0;color:var(--text);font-size:13px;line-height:1.55}
+.gemma-log .gemma-user{margin-inline-start:9%;padding:10px 13px;border:1px solid var(--gold-line);border-radius:12px 12px 3px 12px}
+.gemma-user .message-author{color:var(--accent-text)}
+.assistant-activity{margin:0 0 14px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.assistant-activity>summary{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;font-size:12px;list-style:none}
+.assistant-activity>summary::-webkit-details-marker{display:none}
+.assistant-activity>summary:before{content:'';width:6px;height:6px;border:solid var(--muted);border-width:1.5px 1.5px 0 0;transform:rotate(45deg)}
+.assistant-activity[open]>summary:before{transform:rotate(135deg)}
+.assistant-activity>summary:focus-visible{outline:2px solid var(--accent-text);outline-offset:1px;border-radius:8px}
+.activity-state{margin-inline-start:auto;text-align:right;color:var(--accent-text);font-size:11px}
+.activity-tree,.activity-tree ul{list-style:none;padding:0}
+.activity-tree{margin:0 12px 12px 17px;border-top:1px solid var(--line-soft);padding-top:6px}
+.activity-tree li{position:relative;padding:4px 0 3px 15px;overflow-wrap:anywhere}
+.activity-tree li:before,.activity-tree li:after{content:'';position:absolute;inset-inline-start:0;border-color:var(--gold-line);border-style:solid}
+.activity-tree li:before{top:0;height:100%;border-width:0 0 0 1px}
+.activity-tree li:last-child:before{height:13px}
+.activity-tree li:after{top:13px;width:9px;border-width:1px 0 0}
+.activity-tree>li>strong{color:var(--text);font-size:12px;font-weight:600}
+.activity-tree ul{margin:2px 0 3px 2px;color:var(--muted);font-size:11px;line-height:1.55}
+.demo-page .gemma-form{padding:12px 15px;background:var(--panel)}
+.demo-page .gemma-form label{font-size:12px;font-weight:600;color:var(--text)}
+.demo-page .gemma-form textarea{border-color:var(--line);border-radius:9px;font-size:14px;line-height:1.5}
+.demo-page .gemma-form button[type=submit]{font-size:12px;font-weight:600;background:var(--accent-text);color:var(--bg);border-color:transparent;padding-inline:14px}
+.demo-page .gemma-form button[type=submit]:disabled{cursor:default}
 @media(max-width:760px){
   .demo-main{padding:8px}.demo-page #preview-workspace{overflow:auto}
   .demo-page .gemma-workspace{height:auto;min-height:100%;grid-template-columns:minmax(0,1fr)}
   .demo-page .gemma-center{height:420px}.demo-page .gemma-chat{min-height:450px;max-height:650px}
   .demo-page .window-footer{height:auto;min-height:28px;padding:6px 10px;line-height:1.4}
   .demo-page .preview-hint{font-size:10px;line-height:1.4}
+  .demo-page .gemma-form textarea{font-size:16px}
 }

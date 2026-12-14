@@ -15,9 +15,9 @@ function visit(url, stored = new Map(), blocked = false) {
     localStorage: {getItem: key => stored.get(key), setItem: (key, value) => { if (blocked) throw Error(); stored.set(key, value); }}});
   return target;
 }
-test('homepage introduction appears once and preserves deep links and blocked storage', () => {
+test('first visits stay on the indexable homepage and preserve deep links and blocked storage', () => {
   const stored = new Map();
-  assert.equal(visit('https://example.com/', stored), 'https://example.com/welcome.html');
+  assert.equal(visit('https://example.com/', stored), undefined);
   assert.equal(visit('https://example.com/index.html', stored), undefined);
   for (const path of ['subscription.html', 'login.html?next=profile', 'index.html#workspace', '?ref=campaign', 'SignalREACH-preview.html'])
     assert.equal(visit(`https://example.com/${path}`), undefined);
@@ -89,12 +89,14 @@ test('other desktop platforms retain automatic GitHub installer downloads', asyn
 });
 
 const welcomeAccount = await readFile(new URL('../assets/welcome-account.js', import.meta.url), 'utf8');
+const browserSession = await readFile(new URL('../assets/browser-session.js', import.meta.url), 'utf8');
 function accountHints({session = null, known = false, blocked = false} = {}) {
   const nodes = new Map(['welcome-account','welcome-account-title','welcome-signin','welcome-profile'].map(id => [id, {}]));
   const persistent = new Map(known ? [['signalreach.account.known', '1']] : []);
   const sessions = new Map(session === null ? [] : [['signalreach.account.session', session]]);
   const events = {};
-  vm.runInNewContext(welcomeAccount, {
+  vm.runInNewContext(browserSession + '\n' + welcomeAccount, {
+    location: new URL('http://localhost/welcome.html'),
     document: {getElementById: id => nodes.get(id)},
     sessionStorage: {getItem: key => {if (blocked) throw Error('blocked'); return sessions.get(key);}},
     localStorage: {getItem: key => {if (blocked) throw Error('blocked'); return persistent.get(key);}, setItem: (key,value) => persistent.set(key,value)},

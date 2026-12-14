@@ -1,6 +1,21 @@
 # SignalREACH website
 
-A six-page, responsive website built from the visual and product references in the existing SignalR.E.A.C.H repository. The homepage is intentionally longer; supporting pages are focused and compact.
+The SignalREACH website includes product pages, task guides, an MCP server catalog and the existing account and demo flows.
+
+## Search pages and production package
+
+Run these commands from the website folder on Windows. The focused generator preserves hand-edited core page bodies. The older full page generator below replaces those bodies, so use it only for a deliberate rebuild.
+
+```powershell
+py tools/discovery.py
+npm run build
+npm test
+py -3.12 tests/search_smoke.py
+```
+
+The last check uses Python Playwright and Chromium. Edit the task examples in `tools/search_content.py`, product facts in `tools/ecosystem_content.py` and shared search templates in `tools/discovery.py`. Keep the public Google verification meta tag on the homepage. The search generator preserves this tag and the site build includes the public guide from `tools/public-agent-guide.md` as `agents.md`.
+
+For the existing cPanel site run `py tools/package_search.py signalreach-search-update.zip` after the build. This selective archive depends on existing assets and omits live account files that differ from this checkout. Back up the current document root and compare the hidden .htaccess first. Keep marketing drafts and project source outside the public directory. Check the homepage, product pages, HTTPS redirects and sitemap after upload, then complete HTML tag verification in Search Console.
 
 ## Open it
 
@@ -38,13 +53,13 @@ Theme and motion choices are saved in browser local storage when it is available
 
 ## Important scope
 
-### Try LFM3 VL: websites and Word documents
+### Try Qwen4 35B A3B: websites and Word documents
 
-Choose **Try LFM3 VL** on the homepage to open the dedicated `demo.html` workspace, then choose **Website** or **Word document** in its toolbar. The demo uses a viewport-sized layout with its own scrolling areas and does not load the landing page animations. Document mode asks the signed-in account's LFM3 VL model for Markdown drafts. Review and apply a draft, then choose **Download .docx** to export the currently selected document for Word. Export happens locally and supports headings, paragraphs, and simple lists; other Markdown remains literal text. No uploads or Word installation are needed to generate the file.
+Choose **Try Qwen4 35B A3B** on the homepage to open the dedicated `demo.html` workspace, then choose **Website** or **Word document** in its toolbar. The demo uses a viewport-sized layout with its own scrolling areas and does not load the landing page animations. Document mode asks the signed-in account's Qwen4 35B A3B model for Markdown drafts. Review and apply a draft, then choose **Download .docx** to export the currently selected document for Word. Export happens locally and supports headings, paragraphs, and simple lists; other Markdown remains literal text. No uploads or Word installation are needed to generate the file.
 
-Website and document projects use separate browser storage. Prompts and the current project are sent to REACH only when submitting a request, under the account's access and usage limits. The document preview renders text without executing generated markup. The default scripted demo remains available when Try LFM3 VL is off.
+Website and document projects use separate browser storage. Prompts and the current project are sent to REACH only when submitting a request, under the account's access and usage limits. The document preview renders text without executing generated markup. The default scripted demo remains available when Try Qwen4 35B A3B is off.
 
-This is a working **website frontend**, not a running copy of REACH Studio. The default example workspace and chat are scripted demonstrations; the optional Try LFM3 VL workspace calls the hosted model service. Scripted demo prompts remain in page memory. The package contains no analytics, external fonts, remote scripts, or trackers.
+This is a working **website frontend**, not a running copy of REACH Studio. The default example workspace and chat are scripted demonstrations; the optional Try Qwen4 35B A3B workspace calls the hosted model service. Scripted demo prompts remain in page memory. The package contains no analytics, external fonts, remote scripts, or trackers.
 
 Download buttons link to setup instructions or the upstream releases page. They do not pretend that an unverified installer exists. Product availability, subscriptions, release assets, and provider permissions are controlled by their respective hosts.
 
@@ -84,7 +99,7 @@ The preview is written beside the project folder. An optional output path can be
 npm run build
 ```
 
-Upload the **contents of `dist/`** to a static host. It includes all six HTML files and their shared assets; no server-side routing or single-page-app rewrite is required. Relative links also support hosting under a subdirectory. A ready-built `dist/` is included in this handoff.
+The public pages are static HTML. The existing browser session bridge requires PHP, and the canonical redirects use Apache-compatible rewrite rules. Deploy to the configured domain root.
 
 SEO metadata targets `https://www.signalreach.ca` (canonical URLs, `sitemap.xml`, `robots.txt`, `og:image`, JSON-LD). If the domain changes, update the absolute URLs in each page's `<head>`, `sitemap.xml`, `robots.txt`, and `tools/generate-og-image.py`. Publishing or configuring a host is not part of this package.
 

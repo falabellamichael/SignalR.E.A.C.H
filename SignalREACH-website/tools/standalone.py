@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Bundle all six website pages into one portable, offline HTML preview."""
+"""Bundle the public website pages into a portable HTML preview."""
+from search_content import APPS, GUIDES
+from discovery import INFO
 import json, re, sys
 from pathlib import Path
 from urllib.parse import quote
 ROOT=Path(__file__).resolve().parents[1]
 out=Path(sys.argv[1]) if len(sys.argv)>1 else ROOT.parent/'SignalREACH-preview.html'
-keys=['index','platform','integrations','docs','about','download','subscription','login']
+keys=['index','platform','integrations','docs','about','download','subscription','addons','login']
+keys.extend([*APPS,*GUIDES,*INFO])
 pages={}
 for key in keys:
  text=(ROOT/f'{key}.html').read_text(encoding='utf-8')
@@ -54,9 +57,10 @@ router=r'''
       event.preventDefault();const node=document.querySelector(href);node?.scrollIntoView({behavior:document.documentElement.dataset.motion==='off'?'instant':'smooth'});
       if(href==='#main'){node.tabIndex=-1;node.focus({preventScroll:true});}return;
     }
-    if(!/^(index|platform|integrations|docs|about|download|subscription|login)\.html(?:[?#].*)?$/.test(href))return;
+    if(!/^[a-z0-9-]+\.html(?:[?#].*)?$/.test(href))return;
     const url=new URL(href,'https://signalreach-preview.invalid/');
     const page=url.pathname.slice(1).replace('.html','');
+    if(!Object.hasOwn(PAGES,page))return;
     event.preventDefault();event.stopImmediatePropagation();
     render({page,search:url.search,section:url.hash.slice(1)},true,true);
   },true);
@@ -67,8 +71,10 @@ router=r'''
 })();
 '''.replace('__PAGES__',json.dumps(pages,ensure_ascii=False).replace('</','<\\/'))
 text=(ROOT/'index.html').read_text(encoding='utf-8')
-text=re.sub(r'(assets/(?:styles\.css|(?:theme|data|chat-engine|chat-ui|automation-demo|app)\.js))\?[^"\s]+', r'\1', text)
-text=text.replace('<link rel="stylesheet" href="assets/styles.css">','<style>'+ (ROOT/'assets/styles.css').read_text(encoding='utf-8')+'</style>')
+text=re.sub(r'(assets/(?:styles\.css|(?:browser-session|theme|data|chat-engine|chat-ui|automation-demo|app)\.js))\?[^"\s]+', r'\1', text)
+for name in ['styles', 'ecosystem']:
+ text=re.sub(r'<link rel="stylesheet" href="assets/'+name+r'\.css(?:\?[^"]*)?">',lambda _: '<style>'+(ROOT/'assets'/f'{name}.css').read_text(encoding='utf-8')+'</style>',text)
+text=text.replace('<script src="assets/browser-session.js"></script>','<script>'+(ROOT/'assets/browser-session.js').read_text(encoding='utf-8')+'</script>')
 text=text.replace('<script src="assets/theme.js"></script>','<script>'+ (ROOT/'assets/theme.js').read_text(encoding='utf-8')+'</script>')
 for name in ['data','chat-engine','chat-ui','automation-demo','app']:
  text=text.replace(f'<script src="assets/{name}.js" defer></script>','')
@@ -77,4 +83,4 @@ text=text.replace('href="assets/favicon.svg"','href="data:image/svg+xml,'+quote(
 script='\n'+(ROOT/'assets/data.js').read_text(encoding='utf-8')+'\n'+(ROOT/'assets/chat-engine.js').read_text(encoding='utf-8')+'\n'+(ROOT/'assets/chat-ui.js').read_text(encoding='utf-8')+'\n'+(ROOT/'assets/automation-demo.js').read_text(encoding='utf-8')+'\n'+router+'\n'+(ROOT/'assets/app.js').read_text(encoding='utf-8')
 text=text.replace('</body>','<script>'+script+'</script></body>')
 out.write_text(text,encoding='utf-8')
-print(f'Bundled six pages into {out} ({out.stat().st_size:,} bytes)')
+print(f'Bundled {len(keys)} pages into {out} ({out.stat().st_size:,} bytes)')

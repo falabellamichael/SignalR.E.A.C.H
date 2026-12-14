@@ -5,8 +5,7 @@
   function update() {
     let signedIn = false, known = false;
     try {
-      const session = JSON.parse(sessionStorage.getItem('signalreach.account.session') || 'null');
-      signedIn = typeof session?.accessToken === 'string' && session.accessToken.trim().length > 0;
+      signedIn = Boolean(globalThis.ReachBrowserSession.current().trim());
     } catch (_) { /* Invalid or unavailable cache is treated as signed out. */ }
     try {
       known = localStorage.getItem('signalreach.account.known') === '1';
