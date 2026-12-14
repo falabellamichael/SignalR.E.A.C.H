@@ -1,10 +1,12 @@
 // Operator-owned SSH forwards. Customers cannot supply a destination URL or
 // substitute another model behind these exact selectors.
 const ROUTES = Object.freeze({
-  'vllm-sr/d3-nano': 18031,
+  'vllm-sr/d3-nano': 8100,
   'Qwen3.8-27B': 18091,
   'Qwen3.8-27B-iMatrix-NVFP4': 18094,
   'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4': 18094,
+  'Qwen3.8-27B-NVFP4': 18094,
+  'Qwen3.8-27B-NVFP4-CustomDraft': 18094,
   'Qwen/Qwen3.6-35B-A3B-FP8': 18000,
   'google/gemma-4-12B-it-qat-q4_0-unquantized': 18001,
   'ornith-ai/Ornith-1.5-9B': 18002,
@@ -29,9 +31,9 @@ const ROUTES = Object.freeze({
 
 const HOSTED_MODELS = Object.freeze({
   'd3-nano': 'vllm-sr/d3-nano',
-  'qwen3.8-27b': 'Qwen3.8-27B',
   'qwen3.8-27b-nvfp4': 'Qwen3.8-27B-iMatrix-NVFP4',
   'qwen3.8-27b-uncensored-nvfp4': 'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4',
+  'qwen3.8-27b': 'Qwen3.8-27B-NVFP4-CustomDraft',
   'qwen3.6-35b-a3b-fp8': 'Qwen/Qwen3.6-35B-A3B-FP8',
   'gemma-4-12b-qat': 'google/gemma-4-12B-it-qat-q4_0-unquantized',
   'ornith-1.5-9b': 'ornith-ai/Ornith-1.5-9B',
@@ -50,7 +52,7 @@ const HOSTED_MODELS = Object.freeze({
   'edge0-120b': 'nemotron-3.5-bolt-74b-a9b-24gb',
 });
 
-export const strataQwen = model => ['Qwen3.8-27B', 'Qwen3.8-27B-iMatrix-NVFP4', 'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4'].includes(model);
+export const strataQwen = model => ['Qwen3.8-27B', 'Qwen3.8-27B-iMatrix-NVFP4', 'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4', 'Qwen3.8-27B-NVFP4', 'Qwen3.8-27B-NVFP4-CustomDraft'].includes(model);
 export const bridgeInkling = model => model === 'inkling-gpu0' || model === 'inkling-gpu1';
 export const bridgeEdge0 = model => model === 'nemotron-3.5-bolt-74b-a9b-24gb';
 // PetPigFarm's :8100 router serves both LFM3 IDs; verified SSE + usage chunks.
@@ -59,7 +61,7 @@ export const bridgeLfm = model => model === 'LiquidAI/LFM3-Omni-2B' || model ===
 // Serving-side prompt capacity in tokens; the gateway uses it to budget
 // context compression before dispatch. Undefined means unknown/unbounded.
 export const bridgeContextWindow = model =>
-  model === 'Qwen3.8-27B-iMatrix-NVFP4' || model === 'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4' ? 163840
+  model === 'Qwen3.8-27B-iMatrix-NVFP4' || model === 'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4' || model === 'Qwen3.8-27B-NVFP4' || model === 'Qwen3.8-27B-NVFP4-CustomDraft' ? 163840
   : model === 'Qwen3.8-27B' ? 100000
   : model === 'LiquidAI/LFM3-VL-2B' || model === 'LiquidAI/LFM3-Omni-2B' ? 128000
   : bridgeInkling(model) ? 131072
@@ -85,7 +87,7 @@ export function gpuBridge(bridge) {
     return { url: 'https://api.cohere.com/v2/rerank', generation: {}, operation: 'rerank',
       auth: 'bearer', upstreamModel: 'rerank-v5.0-pro' };
   if (!Object.hasOwn(ROUTES, bridge.model)) return null;
-  if (bridge.model === 'vllm-sr/d3-nano') return { url: 'http://127.0.0.1:18031/v1/systemone', generation: {}, decision: true };
+  if (bridge.model === 'vllm-sr/d3-nano') return { url: `http://127.0.0.1:${ROUTES[bridge.model]}/decide`, generation: {}, decision: true };
   if (bridge.model === 'LiquidAI/d1-3B') return { url: 'http://127.0.0.1:18030/v1/decisions', generation: {}, decision: true };
   if (bridge.model === 'bge-m3' || bridge.model === 'bge-reranker-v2-m3') {
     const operation = bridge.model === 'bge-m3' ? 'embeddings' : 'rerank';

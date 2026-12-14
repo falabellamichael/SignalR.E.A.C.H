@@ -103,7 +103,7 @@ test('usage HTTP scope is read-only, follows the authenticated account, and neve
   const store=new AccountStore(':memory:',{now:()=>NOW}); const a=store.ensureEmailAccount('api@example.test');
   store.db.prepare("UPDATE accounts SET plan_id='basic',plan_expires=? WHERE id=?").run(NOW+86400000,a.id);
   const key=store.createApiKey(a.id,'SimpleRAG').key;
-  const session='rch_session_'+'a'.repeat(64);store.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(session),a.id,NOW+3600000);
+  const session='rch_session_'+'a'.repeat(64);store.db.prepare('INSERT INTO sessions(hash,account_id,expires) VALUES(?,?,?)').run(digest(session),a.id,NOW+3600000);
   const {server}=createAccountService({store,config:{origin:'https://reach.example',chainId:1,models:[],redemption:{enabled:false}},now:()=>NOW});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});
   const call=(path,token=key,method='GET')=>fetch(`http://127.0.0.1:${server.address().port}${path}`,{method,headers:{authorization:'Bearer '+token}});

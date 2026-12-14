@@ -53,6 +53,21 @@ test('expired flows, superseded challenges, and wrong-chain contract verificatio
  await assert.rejects(verifyWallet({...second,wallet:wallet.address},'0x1234',{getNetwork:async()=>({chainId:2n})},1),{code:'wrong_chain'});
  advance(600001);assert.throws(()=>store.getFlow(f.flowId),{code:'flow_expired'});
 });
+test('remembered sessions survive regular use and expire after inactivity or the annual deadline', t => {
+ const {store,advance}=setup(t),day=86400000;
+ function login() {
+   const p=proof(),flow=store.startFlow(p.state,p.challenge);
+   const challenge=store.challenge(flow.flowId,wallet.address,(...args)=>signInMessage(config.origin,1,...args));
+   store.authorize(flow.flowId,challenge.challengeId);
+   return store.exchange(flow.flowId,p.state,p.verifier);
+ }
+ const active=login(),idle=login();
+ assert.equal(Date.parse(active.expiresAt),store.now()+365*day);
+ for(let i=0;i<18;i++){advance(20*day);assert.equal(store.authenticate(active.accessToken).id,active.account.id);}
+ assert.throws(()=>store.authenticate(idle.accessToken),{code:'session_expired'});
+ advance(5*day);
+ assert.throws(()=>store.authenticate(active.accessToken),{code:'session_expired'});
+});
 test('shared reservations settle once; duplicates conflict and overspending records debt',t=>{
  const{store,grant}=setup(t),a=grant(100);
  const r=store.reserve(a.id,'req1',model.id,'abc',60);

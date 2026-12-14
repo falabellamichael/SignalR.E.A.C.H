@@ -86,7 +86,7 @@ for(const backend of ['sqlite','postgres']) test(`${backend}: transactional key 
 test('existing email session is restricted dynamically; client purpose cannot bypass',async t=>{
   const now=1800000000000,store=new AccountStore(':memory:',{now:()=>now});
   const a=store.ensureEmailAccount('onboarding@example.com'),token='rch_session_'+'a'.repeat(64);
-  store.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),a.id,now+3600000);
+  store.db.prepare('INSERT INTO sessions(hash,account_id,expires) VALUES(?,?,?)').run(digest(token),a.id,now+3600000);
   const {server}=createAccountService({config:{origin:'https://reach.example',chainId:1,models:[],redemption:{enabled:false}},store,now:()=>now});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{await new Promise(resolve=>server.close(resolve));store.close();});

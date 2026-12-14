@@ -2,13 +2,13 @@
   "models": [
     {
       "id": "qwen3.8-27b",
-      "name": "Qwen 3.8 27B Uncensored NVFP4 (PetPigFarm)",
+      "name": "Qwen3.8-27B-NVFP4-CustomDraft",
       "provider": "PetPigFarm",
       "metered": true,
       "access": "requests",
       "bridge": {
         "kind": "gpu",
-        "model": "Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4"
+        "model": "Qwen3.8-27B-NVFP4-CustomDraft"
       }
     },
     {
@@ -42,6 +42,17 @@
       "bridge": {
         "kind": "gpu",
         "model": "bge-reranker-v2-m3"
+      }
+    },
+    {
+      "id": "d3-nano",
+      "name": "D3 Nano (PetPigFarm)",
+      "provider": "PetPigFarm",
+      "access": "requests",
+      "metered": true,
+      "bridge": {
+        "kind": "gpu",
+        "model": "vllm-sr/d3-nano"
       }
     },
     {

@@ -1,3 +1,4 @@
+import { canUseModel } from './model-visibility.mjs';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { usagePeriod, usageSummary } from './usage-summary.mjs';
 import { requestCapabilities } from './gpu-bridge.mjs';
@@ -130,7 +131,7 @@ export class SupabaseAccountStore {
       redemptionCredit: { tokens: Math.min(a.prepaid,a.rch_tokens ?? 0), usdMicros: Math.min(a.usd_prepaid ?? 0,a.rch_usd ?? 0) },
       plan: admin ? { id: 'admin', name: 'REACH Admin', status: 'active', expiresAt: null, complimentary: true }
         : { id: a.plan_id, name: a.plan_name, status: active ? 'active' : a.plan_id ? 'expired' : 'none', expiresAt: a.plan_expires ? new Date(a.plan_expires).toISOString() : null },
-      allowedModels: this.models.filter(m => request?.unavailable ? false : m.access === 'requests' ? requestModel(m) && !!this.subscription && (request.allowance.basicActive || request.allowance.plusActive || a.plan_id!=='plus' && a.usd_prepaid > 0)
+      allowedModels: this.models.filter(m => canUseModel(m, a.email)).filter(m => request?.unavailable ? false : m.access === 'requests' ? requestModel(m) && !!this.subscription && (request.allowance.basicActive || request.allowance.plusActive || a.plan_id!=='plus' && a.usd_prepaid > 0)
         : m.metered === true && (a.usd_prepaid > 0 && modelUsdPricing(m) || a.prepaid > 0 || active && allowed.includes(m.id))).map(m => ({ id: m.id, name: m.name || m.id, provider: m.provider, ...(requestModel(m) ? { access: 'requests', pricing: request.allowance.plusActive ? {unit:'request',unlimited:true,includedRequests:null,usdMicrosPerRequest:0} : { unit: 'request', includedRequests: this.subscription.basic.includedRequests, usdMicrosPerRequest: this.subscription.overageUsdMicrosPerRequest }, capabilities: requestCapabilities(m) } : modelUsdPricing(m) ? { pricing: { ...m.pricing } } : {}) })),
       allowance: { includedRemaining: active ? a.included : 0, prepaidRemaining: a.prepaid, reserved: snapshot.reserved,
         totalRemaining: a.debt === 0 ? (active ? a.included : 0) + a.prepaid : 0, debt: a.debt },

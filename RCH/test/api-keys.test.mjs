@@ -52,7 +52,7 @@ test('HTTP management is session-only; model keys cannot enter auth, billing, ac
   const store=new AccountStore(':memory:',{now:()=>NOW});
   const a=store.ensureEmailAccount('http@example.com'),token='rch_session_'+'a'.repeat(64);
   store.db.prepare("UPDATE accounts SET plan_id='basic',plan_expires=? WHERE id=?").run(NOW+3600000,a.id);
-  store.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),a.id,NOW+3600000);
+  store.db.prepare('INSERT INTO sessions(hash,account_id,expires) VALUES(?,?,?)').run(digest(token),a.id,NOW+3600000);
   const config={origin:'https://reach.example',chainId:1,models:[],redemption:{enabled:false}};
   const {server}=createAccountService({config,store,now:()=>NOW});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

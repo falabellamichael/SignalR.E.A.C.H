@@ -1,3 +1,4 @@
+import { canUseModel } from './model-visibility.mjs';
 import { STREAM_ENCODING, MAX_REPLAY_BYTES } from './stream-replay.mjs';
 import { PlusSqliteLedger } from './plus-sqlite.mjs';
 import { sqliteUsageSummary, usagePeriod } from './usage-summary.mjs';
@@ -130,7 +131,7 @@ export class AccountStore {
       CREATE INDEX IF NOT EXISTS reversal_account ON payment_reversals(account_id,created);
     `);
     // Additive migration preserves every existing account and token reservation.
-    for (const [table, columns] of Object.entries({ subscription_checkouts: { provider_object_id: 'TEXT' }, accounts: { usd_prepaid: 'INTEGER NOT NULL DEFAULT 0', usd_debt: 'INTEGER NOT NULL DEFAULT 0' },
+    for (const [table, columns] of Object.entries({ sessions: { absolute_expires: 'INTEGER' }, subscription_checkouts: { provider_object_id: 'TEXT' }, accounts: { usd_prepaid: 'INTEGER NOT NULL DEFAULT 0', usd_debt: 'INTEGER NOT NULL DEFAULT 0' },
       reservations: { currency: "TEXT NOT NULL DEFAULT 'tokens'", pricing_json: 'TEXT' },
       redemptions: { usd_micros: 'INTEGER NOT NULL DEFAULT 0', quote_json: 'TEXT' } })) {
       const existing = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name));
@@ -244,7 +245,7 @@ export class AccountStore {
     const allowed = JSON.parse(a.models);
     const requestAllowance = this.subscription ? this.requestAllowance(accountId) : null;
     const requestHeld = this.db.prepare("SELECT COALESCE(SUM(charge_usd_micros),0) AS usd FROM request_reservations WHERE account_id=? AND status IN ('reserved','uncertain')").get(accountId).usd;
-    return { id:a.id, walletAddress:a.wallet, email:a.email ?? null, redemptionCredit:{tokens:Math.min(a.prepaid,a.rch_tokens),usdMicros:Math.min(a.usd_prepaid,a.rch_usd)}, plan:{ id:a.plan_id, name:a.plan_name, status:active?'active':a.plan_id?'expired':'none', expiresAt:a.plan_expires?new Date(a.plan_expires).toISOString():null }, allowedModels:this.models.filter(m=>m.access==='requests'
+    return { id:a.id, walletAddress:a.wallet, email:a.email ?? null, redemptionCredit:{tokens:Math.min(a.prepaid,a.rch_tokens),usdMicros:Math.min(a.usd_prepaid,a.rch_usd)}, plan:{ id:a.plan_id, name:a.plan_name, status:active?'active':a.plan_id?'expired':'none', expiresAt:a.plan_expires?new Date(a.plan_expires).toISOString():null }, allowedModels:this.models.filter(m=>canUseModel(m,a.email)).filter(m=>m.access==='requests'
       ? requestModel(m) && !!this.subscription && (requestAllowance.basicActive || requestAllowance.plusActive || !plusAccount(a,this.subscription)&&a.usd_prepaid>0)
       : m.metered===true && (a.usd_prepaid>0&&modelUsdPricing(m)||a.prepaid>0||active&&allowed.includes(m.id))).map(m=>({id:m.id,name:m.name||m.id,provider:m.provider,...(requestModel(m)?{access:'requests',pricing:requestAllowance.plusActive?{unit:'request',unlimited:true,includedRequests:null,usdMicrosPerRequest:0}:{unit:'request',includedRequests:this.subscription.basic.includedRequests,usdMicrosPerRequest:this.subscription.overageUsdMicrosPerRequest},capabilities:requestCapabilities(m)}:modelUsdPricing(m)?{pricing:{...m.pricing}}:{})})), allowance:{ includedRemaining:active?a.included:0, prepaidRemaining:a.prepaid, reserved:held.tokens, totalRemaining:a.debt===0?(active?a.included:0)+a.prepaid:0, debt:a.debt }, credit:{currency:'USD',balanceMicros:a.usd_prepaid,reservedMicros:held.usd+requestHeld,debtMicros:a.usd_debt}, ...(requestAllowance?{requestAllowance}:{}) };
   }
@@ -522,15 +523,17 @@ export class AccountStore {
     return this.transaction(()=>{
       const f=this.getFlow(flowId); if(typeof state!=='string'||typeof verifier!=='string'||!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)||!equal(f.state_hash,digest(state||''))||!equal(f.challenge,createHash('sha256').update(verifier).digest('base64url'))) fail(401,'invalid_proof','The sign-in proof does not match.');
       if(!f.account_id) return null;
-      const token='rch_session_'+id(),expires=this.now()+3600_000;
+      const token='rch_session_'+id(), now=this.now(), expires=now+365*86400000;
       this.db.prepare('UPDATE flows SET consumed=1 WHERE id=?').run(flowId);
-      this.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),f.account_id,expires);
+      this.db.prepare('INSERT INTO sessions(hash,account_id,expires,absolute_expires) VALUES(?,?,?,?)').run(digest(token),f.account_id,now+30*86400000,expires);
       return {accessToken:token,expiresAt:new Date(expires).toISOString(),account:this.account(f.account_id)};
     });
   }
   authenticate(token) {
     if(typeof token!=='string'||!/^rch_session_[a-f0-9]{64}$/.test(token)) fail(401,'session_required','Connect your wallet to REACH.');
-    const s=this.db.prepare('SELECT * FROM sessions WHERE hash=? AND expires>?').get(digest(token),this.now());
+    const hash=digest(token), now=this.now();
+    this.db.prepare('UPDATE sessions SET expires=min(absolute_expires, ?) WHERE hash=? AND expires>? AND expires<absolute_expires AND expires<=?').run(now+30*86400000,hash,now,now+29*86400000);
+    const s=this.db.prepare('SELECT * FROM sessions WHERE hash=? AND expires>?').get(hash,now);
     if(!s) fail(401,'session_expired','Your REACH session expired. Connect your wallet again.');return this.account(s.account_id);
   }
   listApiKeys(accountId) {

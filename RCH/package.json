@@ -9,6 +9,7 @@
   "scripts": {
     "compile": "node scripts/compile.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:subscription": "node scripts/verify-subscription.mjs",
     "rch": "node scripts/rch.mjs",
     "launch-ui": "node scripts/launch-ui.mjs",
     "demo": "node scripts/demo.mjs",

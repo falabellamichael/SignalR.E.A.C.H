@@ -83,7 +83,7 @@ test('authenticated account returns wallet holdings without granting a plan, cre
   const account = store.ensureAccount(wallet);
   const accessToken = 'rch_session_' + '12'.repeat(32);
   const { createHash } = await import('node:crypto');
-  store.db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update(accessToken).digest('hex'), account.id, Date.now() + 60000);
+  store.db.prepare('INSERT INTO sessions(hash,account_id,expires) VALUES(?,?,?)').run(createHash('sha256').update(accessToken).digest('hex'), account.id, Date.now() + 60000);
   const { provider, state } = rpc();
   const { server } = createAccountService({ config, store, balanceProvider: provider });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

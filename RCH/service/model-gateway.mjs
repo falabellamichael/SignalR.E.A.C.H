@@ -1,3 +1,4 @@
+import { canUseModel } from './model-visibility.mjs';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { appendFile } from 'node:fs';
@@ -196,9 +197,8 @@ function configureModels(models) {
 function completionRequest(body, routes) {
   if (!plain(body) || Buffer.byteLength(JSON.stringify(body)) > MAX_BODY) fail(400, 'invalid_request', 'Invalid completion request.');
   const route = routes.get(body.model);
-  const omni = route?.access === 'requests' && route.bridge.model === 'LiquidAI/LFM3-Omni-2B';
-  const inkling = route?.access === 'requests' && bridgeInkling(route.bridge?.model);
-  const unsupported = Object.keys(body).filter(k => !FIELDS.has(k) && !((omni || inkling) && k === 'reasoning_effort'));
+  const gpuCompatibility = key => route?.access === 'requests' && (key === 'reasoning_effort');
+  const unsupported = Object.keys(body).filter(k => !FIELDS.has(k) && !gpuCompatibility(k));
   if (unsupported.length) fail(400, 'unsupported_field', `This request includes unsupported field${unsupported.length === 1 ? '' : 's'}: ${unsupported.join(', ')}.`);
   if (!route || route.metered !== true) fail(404, 'model_unavailable', 'This model is not available for metered access.');
   if (route.access === 'requests') return gpuRequest(body, route);
@@ -247,13 +247,15 @@ function completionRequest(body, routes) {
 function gpuRequest(body, route) {
   const { response_format: format, ...textBody } = body;
   if (route.bridge.model === 'LiquidAI/LFM3-Omni-2B') {
-    // Omni runs without reasoning. Clients may retain another model's private
-    // reasoning metadata in history; keep visible content and native tool data.
     if (Object.hasOwn(textBody, 'reasoning_effort')) {
       if (textBody.reasoning_effort !== 'none')
         fail(400, 'invalid_parameter', 'Omni runs without reasoning; reasoning_effort must be none.');
       delete textBody.reasoning_effort;
     }
+  }
+  if (route.bridge.model === 'LiquidAI/LFM3-Omni-2B' || strataQwen(route.bridge.model)) {
+    // Hermes echoes reasoning on previous assistant turns, including tool calls.
+    // The bridge only needs the visible content and the structured exchange.
     if (Array.isArray(textBody.messages)) textBody.messages = textBody.messages.map(message => {
       if (!plain(message) || message.role !== 'assistant') return message;
       for (const field of ['reasoning', 'reasoning_content']) {
@@ -264,6 +266,20 @@ function gpuRequest(body, route) {
       return visible;
     });
   }
+  // Agent frameworks send OpenAI-style reasoning controls even when a model
+  // exposes thinking through a backend-specific template switch. Accept the
+  // standard wire field, then translate it per engine. Private template
+  // controls remain outside the public subscription protocol.
+  const REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+  let requestedEffort;
+  if (route.bridge.model !== 'LiquidAI/LFM3-Omni-2B' && Object.hasOwn(textBody, 'reasoning_effort')) {
+    const raw = textBody.reasoning_effort;
+    if (typeof raw !== 'string' || !REASONING_EFFORTS.has(raw.trim().toLowerCase()))
+      fail(400, 'invalid_parameter', 'Invalid reasoning_effort.');
+    requestedEffort = raw.trim().toLowerCase();
+    delete textBody.reasoning_effort;
+  }
+
   // SimpleRAG sends sampling controls in its OpenAI-compatible requests.
   // The native Qwen and Omni Strata routes implement these controls.
   const sampling = {};
@@ -295,12 +311,6 @@ function gpuRequest(body, route) {
       if (!Number.isSafeInteger(textBody.seed)) fail(400, 'invalid_parameter', 'Invalid seed.');
       sampling.seed = textBody.seed;
       delete textBody.seed;
-    }
-    if (loom && Object.hasOwn(textBody, 'reasoning_effort')) {
-      if (!['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(textBody.reasoning_effort))
-        fail(400, 'invalid_parameter', 'Invalid reasoning_effort.');
-      sampling.reasoning_effort = textBody.reasoning_effort;
-      delete textBody.reasoning_effort;
     }
   }
   if (strataQwen(route.bridge.model) || route.bridge.model === 'LiquidAI/LFM3-Omni-2B') {
@@ -363,6 +373,33 @@ function gpuRequest(body, route) {
   const generation = gpuBridge(route.bridge).generation;
   result.payload = { ...result.payload, ...(output === undefined ? {} : { max_tokens: output }),
     ...generation, ...sampling };
+  const replayReasoning = {};
+  if (requestedEffort) {
+    if (strataQwen(route.bridge.model)) {
+      const effort = requestedEffort === 'none' ? 'none'
+        : requestedEffort === 'minimal' || requestedEffort === 'low' ? 'low'
+        : requestedEffort === 'medium' ? 'medium' : 'xhigh';
+      result.payload.reasoning_effort = effort;
+      result.payload.chat_template_kwargs = { ...(result.payload.chat_template_kwargs || {}), enable_thinking: effort !== 'none' };
+      replayReasoning.reasoning_effort = effort;
+    } else if (bridgeEdge0(route.bridge.model)) {
+      const effort = requestedEffort === 'none' ? 'none'
+        : requestedEffort === 'minimal' || requestedEffort === 'low' ? 'low'
+        : requestedEffort === 'medium' ? 'medium' : 'high';
+      result.payload.reasoning_effort = effort;
+      replayReasoning.reasoning_effort = effort;
+    } else if (loom) {
+      const effort = requestedEffort === 'max' || requestedEffort === 'ultra' ? 'xhigh' : requestedEffort;
+      result.payload.reasoning_effort = effort;
+      replayReasoning.reasoning_effort = effort;
+    } else if (requestedEffort === 'none') {
+      result.payload.chat_template_kwargs = { ...(result.payload.chat_template_kwargs || {}), enable_thinking: false };
+      replayReasoning.enable_thinking = false;
+    }
+  }
+  if (Object.keys(replayReasoning).length)
+    result.fingerprint = createHash('sha256').update(result.fingerprint).update(canonical(replayReasoning)).digest('hex');
+
   // Usage feeds metering and the tokens/second footer; Loom only emits it on request.
   if (bridgeInkling(route.bridge.model) && result.payload.stream === true)
     result.payload.stream_options = { include_usage: true };
@@ -373,7 +410,10 @@ function gpuRequest(body, route) {
   // need that content to be the JSON object, so those requests answer directly.
   const actionReply = format !== undefined || result.payload.messages.some(message => message.role === 'system'
     && message.content.includes('EXECUTABLE ACTION RESPONSE:'));
-  if (actionReply) result.payload.chat_template_kwargs = { ...generation.chat_template_kwargs, enable_thinking: false };
+  if (actionReply) {
+    result.payload.chat_template_kwargs = { ...generation.chat_template_kwargs, enable_thinking: false };
+    delete result.payload.reasoning_effort;
+  }
   if (strataQwen(route.bridge.model) && result.payload.chat_template_kwargs?.enable_thinking && output > 1) {
     // The output cap includes reasoning; leave room for the visible answer.
     result.payload.reasoning_budget_tokens = Math.floor(output / 2);
@@ -576,7 +616,9 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
   }
   if ((timeoutMs !== 0 && !integer(timeoutMs, 100, 600_000)) || !integer(maxConcurrency, 1, 100)) throw new Error('Invalid gateway limits.');
   let active = 0;
-  const eligible = account => new Set((account.allowedModels || []).map(m => typeof m === 'string' ? m : m.id));
+  const eligible = account => new Set((account.allowedModels || [])
+    .map(model => typeof model === 'string' ? model : model.id)
+    .filter(id => canUseModel(routes.get(id), account.email)));
   const catalog = account => ({ object: 'list', data: [...routes.values()]
     .filter(m => m.metered === true && eligible(account).has(m.id))
     .map(m => {
@@ -635,6 +677,8 @@ export function createModelGateway({ store, models = [], upstreamUrl, upstreamKe
     try {
       if (controller.signal.aborted) fail(408, 'request_cancelled', 'The request was cancelled before dispatch.');
       const input = body ?? await readJson(req);
+      if (!canUseModel(routes.get(input?.model), account.email))
+        fail(403, 'model_not_allowed', 'This model is not available for your account.');
       const { payload, route, amount, reserveUsage, fingerprint } = operation === 'video' || operation === 'image'
         ? generationRequest(input, routes, operation)
         : operation ? inferenceRequest(input, routes, operation)

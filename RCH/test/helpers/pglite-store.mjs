@@ -8,10 +8,10 @@ import { readFile, readdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { SupabaseAccountStore } from '../../service/supabase-store.mjs';
 
-const RPCS = new Set(['reach_account_store', 'reach_request_store', 'reach_payment_store', 'reach_payment_reversal_store', 'reach_checkout_store', 'reach_payment_period', 'reach_plus_store', 'reach_api_key_store', 'reach_operator_key_store', 'reach_usage_summary']);
+const RPCS = new Set(['reach_account_store', 'reach_request_store', 'reach_chat_store', 'reach_payment_store', 'reach_payment_reversal_store', 'reach_checkout_store', 'reach_payment_period', 'reach_plus_store', 'reach_api_key_store', 'reach_operator_key_store', 'reach_usage_summary']);
 const quote = value => { assert.match(value, /^[a-z_][a-z0-9_]*$/); return `"${value}"`; };
 
-export function pgliteStores({ requiredMigration } = {}) {
+export function pgliteStores({ requiredMigration, Store = SupabaseAccountStore } = {}) {
   let db;
   before(async () => {
     db = await PGlite.create();
@@ -34,7 +34,7 @@ export function pgliteStores({ requiredMigration } = {}) {
         ? '((extract(epoch from statement_timestamp()) * 1000)::bigint + 86400000)' : '0'}`);
       await db.exec('INSERT INTO reach_accounts.signup_signal_key(singleton) VALUES(true)');
       const clock = { now: 1_800_000_000_000 };
-      const store = new SupabaseAccountStore({ url: 'https://payments-fixture.supabase.co', secretKey: 'sb_secret_local_test_only_0000000000',
+      const store = new Store({ url: 'https://payments-fixture.supabase.co', secretKey: 'sb_secret_local_test_only_0000000000',
         models, subscription, now: () => clock.now,
         fetchImpl: async (url, options) => {
           const rpc = new URL(url).pathname.split('/').pop();

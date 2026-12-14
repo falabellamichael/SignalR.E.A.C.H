@@ -77,20 +77,20 @@ test('PetPigFarm subscription exposes loaded models and never falls back on fail
     return answer(sent.at(-1).payload.model);
   }, { models: pigModels });
   const catalog = f.gateway.catalog(f.store.account(f.account.id)).data;
-  assert.deepEqual(catalog.map(m => m.id), ['qwen3.8-27b', 'lfm3-omni-2b', 'bge-m3', 'bge-reranker-v2-m3', 'minimax-h3-video', 'flux-schnell-image']);
-  assert.deepEqual(catalog.map(m => m.capabilities.context_window), [163840, 128000, 8192, 8192, undefined, undefined]);
-  for (const model of ['lfm3-vl-2b', 'd3-nano', 'gemma-4-12b-qat', 'codegpt-direct-gpt-5']) {
+  assert.deepEqual(catalog.map(m => m.id), ['qwen3.8-27b', 'lfm3-omni-2b', 'bge-m3', 'bge-reranker-v2-m3', 'd3-nano', 'minimax-h3-video', 'flux-schnell-image']);
+  assert.deepEqual(catalog.map(m => m.capabilities.context_window), [163840, 128000, 8192, 8192, undefined, undefined, undefined]);
+  for (const model of ['lfm3-vl-2b', 'gemma-4-12b-qat', 'codegpt-direct-gpt-5']) {
     assert.equal((await f.call(request({ model }), 'removed-' + model)).status, 404);
   }
   assert.equal(sent.length, 0);
-  for (const model of pigModels.filter(model => !gpuBridge(model.bridge).operation)) {
+  for (const model of pigModels.filter(model => !gpuBridge(model.bridge).operation && !gpuBridge(model.bridge).decision)) {
     const success = await f.call(request({ model: model.id, max_tokens: 64 }), 'pig-success-' + model.id);
     assert.equal(success.status, 200);
     await success.text();
     assert.equal(sent.at(-1).payload.model, model.bridge.model);
   }
   assert.equal(sent[0].url, 'http://127.0.0.1:18094/v1/chat/completions');
-  assert.equal(sent[0].payload.model, 'Qwen3.8-27B-Uncensored-HauhauCS-Q5-NVFP4');
+  assert.equal(sent[0].payload.model, 'Qwen3.8-27B-NVFP4-CustomDraft');
   assert.equal(sent[1].url, 'http://127.0.0.1:8100/v1/chat/completions');
   offline = true;
   const failed = await f.call(request({ model: 'qwen3.8-27b', max_tokens: 64 }), 'pig-offline');
@@ -383,7 +383,7 @@ test('VL keeps thinking and reserves answer tokens while Omni stays non-reasonin
 
 test('Strata keeps prefill alive, streams text and speed, and replays without a second dispatch', { timeout: 5000 }, async t => {
   const model = { id: 'qwen3.8-27b', provider: 'SignalREACH GPU', metered: true,
-    access: 'requests', bridge: { kind: 'gpu', model: 'Qwen3.8-27B' } };
+    access: 'requests', bridge: { kind: 'gpu', model: 'Qwen3.8-27B-NVFP4-CustomDraft' } };
   const encoder = new TextEncoder();
   let source;
   let calls = 0;
@@ -434,6 +434,78 @@ test('Strata keeps prefill alive, streams text and speed, and replays without a 
   assert.equal(calls, 1);
 });
 
+test('Qwen accepts Hermes assistant reasoning on tool follow-ups and preserves the exchange', async t => {
+  const { models: pigModels } = JSON.parse(readFileSync(new URL('../config/subscription-petpigfarm.example.json', import.meta.url)));
+  const sent = [];
+  const f = await fixture(t, async (_url, options) => {
+    const payload = JSON.parse(options.body);
+    sent.push(payload);
+    return streamAnswer(payload.model);
+  }, { models: pigModels });
+  const call = { id: 'call_color', type: 'function', function: { name: 'lookup_color', arguments: '{}' } };
+  const messages = [{ role: 'user', content: 'Look up the color.' },
+    { role: 'assistant', content: null, tool_calls: [call], reasoning: 'Look it up.', reasoning_content: 'Look it up.' },
+    { role: 'tool', tool_call_id: call.id, content: 'violet' }];
+  const body = { model: 'qwen3.8-27b', messages, stream: true };
+  const reply = await f.call(body, 'hermes-follow-up');
+  assert.equal(reply.status, 200, await reply.clone().text());
+  await reply.text();
+  assert.deepEqual(sent[0].messages, [messages[0], { role: 'assistant', content: null, tool_calls: [call] }, messages[2]]);
+
+  for (const [i, change] of [
+    { index: 1, fields: { reasoning_content: {} } },
+    { index: 0, fields: { reasoning: 'unexpected on user messages' } },
+    { index: 2, fields: { tool_call_id: '' } },
+  ].entries()) {
+    const invalid = structuredClone(body);
+    Object.assign(invalid.messages[change.index], change.fields);
+    const response = await f.call(invalid, 'hermes-invalid-' + i);
+    assert.equal(response.status, 400);
+    await response.text();
+  }
+  assert.equal(sent.length, 1);
+});
+
+test('Hermes reasoning controls are accepted and clamped per GPU engine', async t => {
+  const qwen = { id: 'qwen3.8-27b', provider: 'SignalREACH GPU', metered: true,
+    access: 'requests', bridge: { kind: 'gpu', model: 'Qwen3.8-27B-NVFP4-CustomDraft' } };
+  const edge = { id: 'edge0-120b', provider: 'Hermes', metered: true,
+    access: 'requests', bridge: { kind: 'gpu', model: 'nemotron-3.5-bolt-74b-a9b-24gb' } };
+  const sent = [];
+  const f = await fixture(t, async (_url, options) => {
+    const payload = JSON.parse(options.body);
+    sent.push(payload);
+    return streamAnswer(payload.model);
+  }, { models: [qwen, edge] });
+
+  const high = await f.call(request({ model: qwen.id, max_tokens: 64, stream: true,
+    reasoning_effort: 'ultra' }), 'qwen-ultra');
+  assert.equal(high.status, 200, await high.clone().text());
+  await high.text();
+  assert.equal(sent.at(-1).reasoning_effort, 'xhigh');
+  assert.equal(sent.at(-1).chat_template_kwargs.enable_thinking, true);
+
+  const off = await f.call(request({ model: qwen.id, max_tokens: 64,
+    reasoning_effort: 'none' }), 'qwen-none');
+  assert.equal(off.status, 200, await off.clone().text());
+  await off.text();
+  assert.equal(sent.at(-1).reasoning_effort, 'none');
+  assert.equal(sent.at(-1).chat_template_kwargs.enable_thinking, false);
+
+  const edgeHigh = await f.call(request({ model: edge.id, max_tokens: 64,
+    reasoning_effort: 'max' }), 'edge-max');
+  assert.equal(edgeHigh.status, 200, await edgeHigh.clone().text());
+  await edgeHigh.text();
+  assert.equal(sent.at(-1).reasoning_effort, 'high');
+  assert.equal(sent.at(-1).chat_template_kwargs, undefined);
+
+  const beforeInvalid = sent.length;
+  const invalid = await f.call(request({ model: qwen.id, max_tokens: 64,
+    chat_template_kwargs: { enable_thinking: true } }), 'bad-template');
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).error.code, 'unsupported_field');
+  assert.equal(sent.length, beforeInvalid);
+});
 test('Omni accepts client sampling and streaming options without overriding explicit values', async t => {
   const { models: pigModels } = JSON.parse(readFileSync(new URL('../config/subscription-petpigfarm.example.json', import.meta.url)));
   const sent = [];
@@ -538,7 +610,7 @@ test('Omni rejects invalid sampling and stream options before dispatch or billin
 
 test('long token streams settle once and replay every UTF-8 tool and usage frame', async t => {
   const model = { id: 'qwen3.8-27b', provider: 'SignalREACH GPU', metered: true,
-    access: 'requests', bridge: { kind: 'gpu', model: 'Qwen3.8-27B' } };
+    access: 'requests', bridge: { kind: 'gpu', model: 'Qwen3.8-27B-NVFP4-CustomDraft' } };
   const event = (delta, finish_reason = null, extra = {}) => 'data: ' + JSON.stringify({
     id: 'chatcmpl-frames', object: 'chat.completion.chunk', created: 1, model: model.bridge.model,
     choices: [{ index: 0, delta, finish_reason }], ...extra,
