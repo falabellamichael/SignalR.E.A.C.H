@@ -123,9 +123,7 @@ class ModelRuntimeTests(unittest.TestCase):
         (self.root / "model-runtime.json").write_text(json.dumps(profile), encoding="utf-8")
         manager = runtime.ModelRuntime(self.root, "node")
         expected_forwards = {
-            "qwen-tunnel": [(18000, 8000)],
-            "gpu-tunnel": [(18001, 8001), (18002, 8002), (18004, 8004),
-                           (18005, 8005), (18006, 8006), (18030, 8030)],
+            "gpu-tunnel": [(18031, 8031), (18080, 8080), (18191, 18095), (8188, 8188)],
         }
         self.assertCountEqual([dep.name for dep in manager.dependencies], expected_forwards)
         for dep in manager.dependencies:
