@@ -1,5 +1,25 @@
 # Changelog
 
+## [26.12.0](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.11.1...v26.12.0) (2026-12-22)
+
+
+### Features
+
+* migrate to hosted account endpoint with gateway context compression ([9304290](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/93042908e026304222796bd0dac1146945550117))
+* subscription GPU inference, website catalog, and studio team deck work ([530e5cf](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/530e5cf06a11532dc277830570085b092aa2a87c))
+
+
+### Bug Fixes
+
+* **ci:** restore model runtime and Studio checks ([#224](https://github.com/falabellamichael/SignalR.E.A.C.H/issues/224)) ([4f47031](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/4f47031473ac54cf47426f81a524e116fa2fa3fa))
+* raise relay stream cap so large file-write generations survive ([216bf61](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/216bf610cf1f0218831b74e431da981841318bed))
+* **studio:** resolve npm audit CI failures ([d218b2c](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/d218b2c235a5b237ff43ae820b7e965d472085ed))
+
+
+### Miscellaneous Chores
+
+* release-as 26.12.0 ([f896dc0](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/f896dc03c37369d7852cdbac065fed1abe4720a1))
+
 ## [26.11.1](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.11.0...v26.11.1) (2026-11-16)
 
 
