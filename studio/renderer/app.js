@@ -78,9 +78,7 @@ let workspaceSessionRestoring = false;
 
 function cleanSessionFile(file) {
   if (!file || typeof file.relPath !== 'string' || typeof file.dir !== 'string') return null;
-  const relPath = file.relPath.slice(0, 200);
-  const dir = file.dir.slice(0, 1024);
-  return relPath && dir ? { relPath, dir } : null;
+  return file.relPath && file.dir ? { relPath: file.relPath, dir: file.dir } : null;
 }
 
 function readWorkspaceSession() {
@@ -92,13 +90,13 @@ function readWorkspaceSession() {
     if (Array.isArray(parsed.files)) {
       for (const value of parsed.files) {
         const file = cleanSessionFile(value);
-        if (file && !seen.has(file.relPath) && files.length < 20) { seen.add(file.relPath); files.push(file); }
+        if (file && !seen.has(file.relPath)) { seen.add(file.relPath); files.push(file); }
       }
     }
     const activeFile = cleanSessionFile(parsed.activeFile);
     return {
-      projectDir: typeof parsed.projectDir === 'string' ? parsed.projectDir.slice(0, 1024) : '',
-      agentId: typeof parsed.agentId === 'string' ? parsed.agentId.slice(0, 120) : '',
+      projectDir: typeof parsed.projectDir === 'string' ? parsed.projectDir : '',
+      agentId: typeof parsed.agentId === 'string' ? parsed.agentId : '',
       files,
       activeFile: activeFile && files.some(file => file.relPath === activeFile.relPath && file.dir === activeFile.dir) ? activeFile : null,
     };
@@ -111,8 +109,7 @@ function writeWorkspaceSession() {
     const projectDir = currentProject?.dir || '';
     if (!projectDir) { localStorage.removeItem(WORKSPACE_SESSION_KEY); return; }
     const files = [...openFiles.entries()]
-      .map(([relPath, file]) => ({ relPath, dir: file.dir }))
-      .slice(0, 20);
+      .map(([relPath, file]) => ({ relPath, dir: file.dir }));
     const active = activeFile && openFiles.get(activeFile)
       ? { relPath: activeFile, dir: openFiles.get(activeFile).dir }
       : null;
