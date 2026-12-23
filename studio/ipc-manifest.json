@@ -408,6 +408,13 @@
     "args": [],
     "returns": "See handler implementation; result shapes are not yet runtime-validated"
   },
+  "projects:exists": {
+    "module": "main.mjs",
+    "args": [
+      "dir"
+    ],
+    "returns": "boolean; true only when dir is an accessible directory"
+  },
   "projects:remove": {
     "module": "main.mjs",
     "args": [

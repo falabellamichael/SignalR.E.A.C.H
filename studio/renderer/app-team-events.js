@@ -565,11 +565,16 @@ function handleTeamEditPending({ teamRunId, edit }) {
 reachApi.teams.onEditPending(handleTeamEditPending);
 
 // ---------- boot ----------
+async function projectFolderExists(dir) {
+  try { return !!(await reachApi.projectExists(dir)); }
+  catch { return false; }
+}
+
 async function restoreWorkspaceSession() {
   const session = readWorkspaceSession();
   if (!session?.projectDir) return false;
   const option = [...$('#agent-project-select').options].find(o => o.value === session.projectDir);
-  if (!option) return false;
+  if (!option || !await projectFolderExists(session.projectDir)) return false;
   workspaceSessionRestoring = true;
   try {
     if (!await selectProject({ name: option.textContent, dir: option.value }, { openDraft: false })) return false;
@@ -597,15 +602,19 @@ async function restoreWorkspaceSession() {
   }
 }
 
+async function selectFirstExistingProject() {
+  for (const option of [...$('#agent-project-select').options]) {
+    if (!await projectFolderExists(option.value)) continue;
+    if (await selectProject({ name: option.textContent, dir: option.value })) return true;
+  }
+  return false;
+}
+
 (async () => {
   refreshStatus();
   loadProjectList();
   await loadAgentProjectSelect();
-  if (!await restoreWorkspaceSession()) {
-    const option = $('#agent-project-select').selectedOptions[0];
-    if (option) await selectProject({ name: option.textContent, dir: option.value });
-    else await selectNewChat();
-  }
+  if (!await restoreWorkspaceSession() && !await selectFirstExistingProject()) await selectNewChat();
   await loadCreatePage();
   loadSettings();
 })();

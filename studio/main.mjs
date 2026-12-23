@@ -995,6 +995,10 @@ function registerIpc() {
   ipcMain.handle('reach:kill', (_e, runId) => reachProcess.killRun(runId));
 
   ipcMain.handle('projects:get', () => loadProjects());
+  ipcMain.handle('projects:exists', (_e, dir) => {
+    try { return typeof dir === 'string' && fs.statSync(dir).isDirectory(); }
+    catch { return false; }
+  });
   ipcMain.handle('projects:remove', (_e, dir) => {
     if (typeof dir !== 'string' || !dir.trim()) return { ok: false, err: 'Choose a project to remove.' };
     // Forget the saved shortcut only. Never remove files, chats, or live runs.

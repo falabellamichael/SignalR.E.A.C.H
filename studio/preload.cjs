@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('reach', {
 
   // Projects
   getProjects: () => ipcRenderer.invoke('projects:get'),
+  projectExists: dir => ipcRenderer.invoke('projects:exists', dir),
   removeProject: dir => ipcRenderer.invoke('projects:remove', dir),
   saveProjects: (ps) => ipcRenderer.invoke('projects:save', ps),
   pickDir: () => ipcRenderer.invoke('dialog:pickDir'),

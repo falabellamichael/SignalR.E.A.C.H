@@ -16,6 +16,14 @@ const second = path.join(root, 'second-project');
 for (const dir of [profile, first, second]) fs.mkdirSync(dir);
 fs.writeFileSync(path.join(second, 'alpha.txt'), 'alpha contents\n');
 fs.writeFileSync(path.join(second, 'beta.txt'), 'beta contents\n');
+const tabNames = Array.from({ length: 22 }, (_unused, index) => `tab${String(index).padStart(2, '0')}.txt`);
+for (const name of tabNames) fs.writeFileSync(path.join(second, name), `${name} contents\n`);
+let longRel = '';
+while (longRel.length < 205) longRel += `${longRel ? '/' : ''}abcdefghij`;
+longRel += '/long.txt';
+const longAbs = path.join(second, ...longRel.split('/'));
+fs.mkdirSync(path.dirname(longAbs), { recursive: true });
+fs.writeFileSync(longAbs, 'long contents\n');
 app.setPath('userData', profile);
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 const store = new AgentStore(path.join(profile, 'agents.json'));
@@ -54,6 +62,8 @@ const timeout = setTimeout(() => { console.error('Session restore UI timed out:'
   await run(`(async () => {
     await selectProject({ name: 'Second project', dir: ${JSON.stringify(second)} }, { openDraft: false });
     await selectAgent({ id: ${JSON.stringify(saved.id)} }, { preserveEditors: true });
+    await openFile(${JSON.stringify(longRel)});
+    for (const name of ${JSON.stringify(tabNames)}) await openFile(name);
     await openFile('alpha.txt');
     await openFile('beta.txt');
     openFiles.get('beta.txt').editor.setText('UNSAVED SESSION TEXT');
@@ -61,6 +71,8 @@ const timeout = setTimeout(() => { console.error('Session restore UI timed out:'
   await until(`(() => { const s = JSON.parse(localStorage.getItem('reach.workspaceSession.v1') || 'null'); return s?.projectDir === ${JSON.stringify(second)} && s?.agentId === ${JSON.stringify(saved.id)}; })()`, 'Workspace session was not saved');
   const state = await run(`JSON.parse(localStorage.getItem('reach.workspaceSession.v1'))`);
   const expectedFiles = [
+    { relPath: longRel, dir: second },
+    ...tabNames.map(relPath => ({ relPath, dir: second })),
     { relPath: 'alpha.txt', dir: second },
     { relPath: 'beta.txt', dir: second },
   ];
@@ -73,12 +85,25 @@ const timeout = setTimeout(() => { console.error('Session restore UI timed out:'
   const reloaded = new Promise(resolve => win.webContents.once('did-finish-load', resolve));
   win.webContents.reload();
   await reloaded;
-  await until(`currentProject?.dir === ${JSON.stringify(second)} && currentAgent?.id === ${JSON.stringify(saved.id)} && openFiles.size === 2 && activeFile === 'beta.txt'`, 'Workspace session was not restored');
-  assert.deepEqual(await run('[...openFiles.keys()]'), ['alpha.txt', 'beta.txt']);
+  await until(`currentProject?.dir === ${JSON.stringify(second)} && currentAgent?.id === ${JSON.stringify(saved.id)} && openFiles.size === ${expectedFiles.length} && activeFile === 'beta.txt'`, 'Workspace session was not restored');
+  assert.deepEqual(await run('[...openFiles.keys()]'), expectedFiles.map(file => file.relPath));
   assert.equal(await run(`openFiles.get('beta.txt').editor.getText()`), 'beta contents\n');
+  assert.equal(await run(`openFiles.get(${JSON.stringify(longRel)}).editor.getText()`), 'long contents\n');
   assert.equal(await run(`document.body.textContent.includes('Restore this saved conversation.')`), true);
   assert.deepEqual(errors, []);
-  const report = { project: 'second', conversation: true, files: 2, activeFile: 'beta.txt', freshProfileDraftFallback: true, errors };
+
+  fs.rmSync(second, { recursive: true, force: true });
+  const fallbackLoaded = new Promise(resolve => win.webContents.once('did-finish-load', resolve));
+  win.webContents.reload();
+  await fallbackLoaded;
+  await until(`currentProject?.dir === ${JSON.stringify(first)} && currentAgent?.draft === true`, 'Missing project did not fall back to an existing project');
+  assert.equal(await run('openFiles.size'), 0);
+  await until(`JSON.parse(localStorage.getItem('reach.workspaceSession.v1') || 'null')?.projectDir === ${JSON.stringify(first)}`, 'Fallback workspace session was not saved');
+  const fallbackState = await run(`JSON.parse(localStorage.getItem('reach.workspaceSession.v1'))`);
+  assert.equal(fallbackState.agentId, '');
+  assert.deepEqual(fallbackState.files, []);
+  assert.deepEqual(errors, []);
+  const report = { project: 'second', conversation: true, files: expectedFiles.length, activeFile: 'beta.txt', freshProfileDraftFallback: true, missingProjectFallback: true, errors };
   fs.writeFileSync(path.join(root, 'report.json'), JSON.stringify(report, null, 2));
   console.log('SESSION RESTORE UI PASS', JSON.stringify(report)); console.log('Artifacts:', root);
   clearTimeout(timeout); app.exit(0);

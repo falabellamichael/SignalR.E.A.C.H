@@ -263,15 +263,15 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4/
 <!-- BASELINE:START -->
 | Metric | Value |
 | --- | --- |
-| `studio/main.mjs lines` | 5,152 |
-| `studio/renderer/app.js lines` | 213 |
-| `studio/preload.cjs lines` | 251 |
+| `studio/main.mjs lines` | 5,156 |
+| `studio/renderer/app.js lines` | 210 |
+| `studio/preload.cjs lines` | 252 |
 | `studio/agent modules` | 117 |
 | `studio/renderer scripts` | 57 |
 | `studio/test files` | 149 |
-| `static IPC handlers` | 122 |
-| `preload invoke channels` | 121 |
-| `IPC manifest entries` | 123 |
+| `static IPC handlers` | 123 |
+| `preload invoke channels` | 122 |
+| `IPC manifest entries` | 124 |
 | `SimpleRAG plugin files` | 21 |
 <!-- BASELINE:END -->
 
