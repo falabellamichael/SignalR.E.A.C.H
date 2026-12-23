@@ -26,12 +26,12 @@ SignalR.E.A.C.H is a monorepo with four runtime surfaces — a Python relay serv
 
 | Status | Count | What it means |
 |--------|-------|---------------|
-| **DONE** | 26 | Implemented, tested, verified in working tree |
+| **DONE** | 27 | Implemented, tested, verified in working tree |
 | **PARTIAL** | 13 | Partially implemented; evidence or tests remain |
-| **TODO** | 25 | Not yet started; ordered by dependency and priority |
+| **TODO** | 24 | Not yet started; ordered by dependency and priority |
 
 > Counts are generated, not hand-written: `node tools/count-plan-status.cjs`
-> (64 item rows: 25 DONE / 13 PARTIAL / 26 TODO). Re-run it after flipping a status.
+> (64 item rows: 27 DONE / 13 PARTIAL / 24 TODO). Re-run it after flipping a status.
 
 ### Top 10 Highest-Impact Remaining Items
 
@@ -124,7 +124,7 @@ SignalR.E.A.C.H is a monorepo with four runtime surfaces — a Python relay serv
 | 4.13 | Command palette (`Ctrl/Cmd+K`) | TODO | The SimpleRAG panel has one; Studio has none. Most actions already exist as renderer functions |
 | 4.14 | Find-in-project panel | TODO | Agents get `search` as a tool; the human UI has no cross-file find. Results click-to-open with line jump |
 | 4.15 | Minimal git surface | TODO | The app edits files but shows no diff and cannot commit; `agent/diff.cjs` already exists as a diff engine |
-| 4.16 | Restore last session on launch | TODO | `projects.json` remembers the project list, not open files or the active conversation |
+| 4.16 | Restore last session on launch | DONE | Renderer session state restores the project, saved conversation, and same-project editor tabs; verified by `studio/test/session-restore-ui.cjs` |
 | 4.17 | Search across conversations | TODO | Conversations are browsable but not searchable |
 | 4.18 | Split editors / multiple windows | TODO | Single `BrowserWindow`; one active file at a time. Phase 1 split-view, phase 2 window per project |
 
@@ -264,7 +264,7 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4/
 | Metric | Value |
 | --- | --- |
 | `studio/main.mjs lines` | 5,152 |
-| `studio/renderer/app.js lines` | 146 |
+| `studio/renderer/app.js lines` | 213 |
 | `studio/preload.cjs lines` | 251 |
 | `studio/agent modules` | 117 |
 | `studio/renderer scripts` | 57 |

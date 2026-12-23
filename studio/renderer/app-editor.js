@@ -165,6 +165,7 @@ function activateFile(relPath) {
     $('#btn-save-file').classList.toggle('hidden', !f.dirty);
   }
   syncLiveTools();
+  queueWorkspaceSessionSave();
 }
 
 async function closeFile(relPath) {
@@ -181,6 +182,7 @@ async function closeFile(relPath) {
     if (!next.done) activateFile(next.value);
     else { editorEmpty.classList.remove('hidden'); editorStatus.textContent = ''; syncLiveTools(); }
   }
+  queueWorkspaceSessionSave();
 }
 
 async function saveActiveFile() {

@@ -4690,7 +4690,7 @@ app.whenReady().then(() => {
           const layoutScreenshot = path.join(smokeRoot, `chat-layout-${width}-${zoom}.png`);
           fs.writeFileSync(layoutScreenshot, (await win.capturePage()).toPNG());
           console.log('CHAT LAYOUT SCREENSHOT: ' + layoutScreenshot);
-          await win.webContents.executeJavaScript("document.querySelector('#agent-activity .activity-details').open = false");
+          await win.webContents.executeJavaScript("(() => { const details = document.querySelector('#agent-activity .activity-details'); if (details.open) details.querySelector('summary').click(); })()");
         }
         win.webContents.setZoomFactor(1);
         console.log('CHAT LAYOUT SMOKE OK: long completed report, 80 expanded activity results, 30 plan items, file panel, minimum window and 125% zoom; stationary status header, responsive compact layout and visible composer.');

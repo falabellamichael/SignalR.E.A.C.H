@@ -280,6 +280,7 @@ async function selectAgent(a, { preserveEditors = false } = {}) {
   window.ReachWorkspace?.sync();
   await refreshFileTree();
   await loadAgentTree();
+  queueWorkspaceSessionSave();
 }
 
 /* Fork the current chat's history up to (and including) message index i.
