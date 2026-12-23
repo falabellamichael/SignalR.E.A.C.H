@@ -614,7 +614,7 @@ async function selectFirstExistingProject() {
   refreshStatus();
   loadProjectList();
   await loadAgentProjectSelect();
-  if (!await restoreWorkspaceSession() && !await selectFirstExistingProject()) await selectNewChat();
+  if (!await restoreWorkspaceSession() && !await selectFirstExistingProject()) await selectNewChat({ projectDir: '' });
   await loadCreatePage();
   loadSettings();
 })();

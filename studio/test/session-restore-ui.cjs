@@ -102,8 +102,14 @@ const timeout = setTimeout(() => { console.error('Session restore UI timed out:'
   const fallbackState = await run(`JSON.parse(localStorage.getItem('reach.workspaceSession.v1'))`);
   assert.equal(fallbackState.agentId, '');
   assert.deepEqual(fallbackState.files, []);
+
+  fs.rmSync(first, { recursive: true, force: true });
+  const unboundLoaded = new Promise(resolve => win.webContents.once('did-finish-load', resolve));
+  win.webContents.reload();
+  await unboundLoaded;
+  await until('!currentProject && currentAgent?.draft === true && currentAgent?.dir === ""', 'All missing projects must leave New Chat unbound');
   assert.deepEqual(errors, []);
-  const report = { project: 'second', conversation: true, files: expectedFiles.length, activeFile: 'beta.txt', freshProfileDraftFallback: true, missingProjectFallback: true, errors };
+  const report = { project: 'second', conversation: true, files: expectedFiles.length, activeFile: 'beta.txt', freshProfileDraftFallback: true, missingProjectFallback: true, allMissingProjectsUnboundDraft: true, errors };
   fs.writeFileSync(path.join(root, 'report.json'), JSON.stringify(report, null, 2));
   console.log('SESSION RESTORE UI PASS', JSON.stringify(report)); console.log('Artifacts:', root);
   clearTimeout(timeout); app.exit(0);

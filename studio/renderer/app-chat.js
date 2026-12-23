@@ -691,12 +691,12 @@ $('#btn-attach').onclick = async () => {
 };
 
 // ---------- chat CRUD ----------
-async function selectNewChat() {
+async function selectNewChat({ projectDir = agentProjectDir } = {}) {
   const revision = ++projectSelectionRevision;
   try {
     // Drafts support the same model, team and attachment controls as saved chats,
     // but stay out of history and off disk until a message is submitted.
-    const res = await reachApi.agents.create('Chat', agentProjectDir || '', '', { draft: true });
+    const res = await reachApi.agents.create('Chat', projectDir || '', '', { draft: true });
     if (revision !== projectSelectionRevision) return;
     if (!res.ok) throw new Error(res.err);
     if (res.agent.id !== currentAgent?.id) await selectAgent(res.agent, { preserveEditors: true });
