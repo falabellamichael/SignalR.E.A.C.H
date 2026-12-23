@@ -413,7 +413,7 @@
     "args": [
       "dir"
     ],
-    "returns": "boolean; true only when dir is an accessible directory"
+    "returns": "boolean; true only when dir is an accessible, readable directory"
   },
   "projects:remove": {
     "module": "main.mjs",
