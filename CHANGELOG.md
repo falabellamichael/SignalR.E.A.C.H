@@ -1,5 +1,12 @@
 # Changelog
 
+## [26.12.1](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.0...v26.12.1) (2026-12-23)
+
+
+### Features
+
+* **studio:** restore workspace session on launch ([#238](https://github.com/falabellamichael/SignalR.E.A.C.H/issues/238)) ([445a21d](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/445a21dbe6dd13c3fc44f8a2203b3e08c017312e))
+
 ## [26.12.0](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.11.1...v26.12.0) (2026-12-22)
 
 
