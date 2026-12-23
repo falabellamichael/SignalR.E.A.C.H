@@ -20,6 +20,7 @@
     "test:teams-ui": "electron test/team-deck-ui.cjs",
     "test:teams-click-ui": "electron test/team-deck-tab-click-ui.cjs",
     "test:agents-ui": "electron test/agents-scroll-ui.cjs",
+    "test:session-restore-ui": "electron test/session-restore-ui.cjs",
     "test:persona-ui": "electron test/persona-modal-ui.cjs",
     "test:translate-ui": "electron test/translate-popover-ui.cjs",
     "test:mcp-ui": "electron test/mcp-settings-ui.cjs",

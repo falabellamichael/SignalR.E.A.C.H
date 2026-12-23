@@ -565,13 +565,56 @@ function handleTeamEditPending({ teamRunId, edit }) {
 reachApi.teams.onEditPending(handleTeamEditPending);
 
 // ---------- boot ----------
+async function projectFolderExists(dir) {
+  try { return !!(await reachApi.projectExists(dir)); }
+  catch { return false; }
+}
+
+async function restoreWorkspaceSession() {
+  const session = readWorkspaceSession();
+  if (!session?.projectDir) return false;
+  const option = [...$('#agent-project-select').options].find(o => o.value === session.projectDir);
+  if (!option || !await projectFolderExists(session.projectDir)) return false;
+  workspaceSessionRestoring = true;
+  try {
+    if (!await selectProject({ name: option.textContent, dir: option.value }, { openDraft: false })) return false;
+    if (session.agentId) await selectAgent({ id: session.agentId }, { preserveEditors: true });
+    if (!currentAgent) await selectNewChat();
+    for (const file of session.files) {
+      if (currentProject?.dir !== session.projectDir) break;
+      if (openFiles.has(file.relPath)) continue;
+      try {
+        const res = await reachApi.files.read(null, file.relPath, file.dir);
+        if (currentProject?.dir !== session.projectDir) break;
+        if (!res.ok) continue;
+        if (res.preview) openPreviewTab(file.relPath, res, file.dir);
+        else openEditorTab(file.relPath, res.content, file.dir, {});
+      } catch { /* Missing or unreadable files are skipped; the rest of the workspace still restores. */ }
+    }
+    if (session.activeFile && openFiles.get(session.activeFile.relPath)?.dir === session.activeFile.dir) activateFile(session.activeFile.relPath);
+    return currentProject?.dir === session.projectDir;
+  } catch (error) {
+    console.warn('Could not restore the previous Studio workspace', error);
+    return currentProject?.dir === session.projectDir;
+  } finally {
+    workspaceSessionRestoring = false;
+    if (currentProject?.dir === session.projectDir) writeWorkspaceSession();
+  }
+}
+
+async function selectFirstExistingProject() {
+  for (const option of [...$('#agent-project-select').options]) {
+    if (!await projectFolderExists(option.value)) continue;
+    if (await selectProject({ name: option.textContent, dir: option.value })) return true;
+  }
+  return false;
+}
+
 (async () => {
   refreshStatus();
   loadProjectList();
   await loadAgentProjectSelect();
-  const option = $('#agent-project-select').selectedOptions[0];
-  if (option) await selectProject({ name: option.textContent, dir: option.value });
-  else await selectNewChat();
+  if (!await restoreWorkspaceSession() && !await selectFirstExistingProject()) await selectNewChat({ projectDir: '' });
   await loadCreatePage();
   loadSettings();
 })();

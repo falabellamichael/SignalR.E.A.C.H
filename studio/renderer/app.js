@@ -65,7 +65,71 @@ function resetEditors() {
   editorEmpty.classList.remove('hidden');
   editorStatus.textContent = '';
   $('#btn-save-file').classList.add('hidden');
+  queueWorkspaceSessionSave();
 }
+
+// ---------- launch session restore ----------
+/* The visible workspace, not the unsaved document contents: localStorage is
+ * small and synchronous, so this stores only stable references (project,
+ * conversation, file paths). Dirty text is never copied here. */
+const WORKSPACE_SESSION_KEY = 'reach.workspaceSession.v1';
+let workspaceSessionSaveTimer = 0;
+let workspaceSessionRestoring = false;
+
+function cleanSessionFile(file) {
+  if (!file || typeof file.relPath !== 'string' || typeof file.dir !== 'string') return null;
+  return file.relPath && file.dir ? { relPath: file.relPath, dir: file.dir } : null;
+}
+
+function readWorkspaceSession() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(WORKSPACE_SESSION_KEY) || 'null');
+    if (!parsed || parsed.version !== 1) return null;
+    const files = [];
+    const seen = new Set();
+    if (Array.isArray(parsed.files)) {
+      for (const value of parsed.files) {
+        const file = cleanSessionFile(value);
+        if (file && !seen.has(file.relPath)) { seen.add(file.relPath); files.push(file); }
+      }
+    }
+    const activeFile = cleanSessionFile(parsed.activeFile);
+    return {
+      projectDir: typeof parsed.projectDir === 'string' ? parsed.projectDir : '',
+      agentId: typeof parsed.agentId === 'string' ? parsed.agentId : '',
+      files,
+      activeFile: activeFile && files.some(file => file.relPath === activeFile.relPath && file.dir === activeFile.dir) ? activeFile : null,
+    };
+  } catch { return null; }
+}
+
+function writeWorkspaceSession() {
+  if (workspaceSessionRestoring) return;
+  try {
+    const projectDir = currentProject?.dir || '';
+    if (!projectDir) { localStorage.removeItem(WORKSPACE_SESSION_KEY); return; }
+    const files = [...openFiles.entries()]
+      .map(([relPath, file]) => ({ relPath, dir: file.dir }));
+    const active = activeFile && openFiles.get(activeFile)
+      ? { relPath: activeFile, dir: openFiles.get(activeFile).dir }
+      : null;
+    localStorage.setItem(WORKSPACE_SESSION_KEY, JSON.stringify({
+      version: 1,
+      projectDir,
+      agentId: currentAgent && !currentAgent.draft ? currentAgent.id : '',
+      files,
+      activeFile: active,
+    }));
+  } catch { /* Session restoration is best-effort; storage failure must not break Studio. */ }
+}
+
+function queueWorkspaceSessionSave() {
+  if (workspaceSessionRestoring) return;
+  clearTimeout(workspaceSessionSaveTimer);
+  workspaceSessionSaveTimer = setTimeout(writeWorkspaceSession, 50);
+}
+
+window.addEventListener('beforeunload', writeWorkspaceSession);
 
 // ---------- elements ----------
 const projectList = $('#project-list');

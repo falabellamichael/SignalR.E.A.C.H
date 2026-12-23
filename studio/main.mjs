@@ -995,6 +995,17 @@ function registerIpc() {
   ipcMain.handle('reach:kill', (_e, runId) => reachProcess.killRun(runId));
 
   ipcMain.handle('projects:get', () => loadProjects());
+  ipcMain.handle('projects:exists', async (_e, dir) => {
+    if (typeof dir !== 'string') return false;
+    let listing = null;
+    try {
+      if (!(await fs.promises.stat(dir)).isDirectory()) return false;
+      listing = await fs.promises.opendir(dir);
+      await listing.read();
+      return true;
+    } catch { return false; }
+    finally { if (listing) await listing.close().catch(() => {}); }
+  });
   ipcMain.handle('projects:remove', (_e, dir) => {
     if (typeof dir !== 'string' || !dir.trim()) return { ok: false, err: 'Choose a project to remove.' };
     // Forget the saved shortcut only. Never remove files, chats, or live runs.
@@ -4690,7 +4701,7 @@ app.whenReady().then(() => {
           const layoutScreenshot = path.join(smokeRoot, `chat-layout-${width}-${zoom}.png`);
           fs.writeFileSync(layoutScreenshot, (await win.capturePage()).toPNG());
           console.log('CHAT LAYOUT SCREENSHOT: ' + layoutScreenshot);
-          await win.webContents.executeJavaScript("document.querySelector('#agent-activity .activity-details').open = false");
+          await win.webContents.executeJavaScript("(() => { const details = document.querySelector('#agent-activity .activity-details'); if (details.open) details.querySelector('summary').click(); })()");
         }
         win.webContents.setZoomFactor(1);
         console.log('CHAT LAYOUT SMOKE OK: long completed report, 80 expanded activity results, 30 plan items, file panel, minimum window and 125% zoom; stationary status header, responsive compact layout and visible composer.');

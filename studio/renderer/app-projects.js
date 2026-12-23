@@ -281,6 +281,7 @@ async function selectProject(p, { openDraft = true } = {}) {
   await Promise.all([refreshFileTree(), loadProjectList(), loadAgentProjectSelect(), loadAgentTree()]);
   if (revision !== projectSelectionRevision) return false;
   if (openDraft && !currentAgent) await selectNewChat();
+  queueWorkspaceSessionSave();
   return true;
 }
 
