@@ -1,5 +1,12 @@
 # Changelog
 
+## [26.12.2](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.1...v26.12.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* require workspace evidence before Studio marks inspections complete ([#240](https://github.com/falabellamichael/SignalR.E.A.C.H/issues/240)) ([190c6ba](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/190c6ba747a82f061de627fccac66964ccdc45db))
+
 ## [26.12.1](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.0...v26.12.1) (2026-12-23)
 
 
