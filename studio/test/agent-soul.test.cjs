@@ -24,6 +24,7 @@ const path = require('node:path');
 
 const {
   AgentSoulStore,
+  LEGACY_STUDIO_NOTES,
   sanitizeAgentKey,
   renderDefaults,
   stripLeadingTemplateComment,
@@ -366,6 +367,7 @@ test('the SHIPPED studio/agent templates scaffold a correct, banner-free agent',
   assert.match(store.read('persona-shipped', 'soul'), /^# SOUL — Smoke Auditor/);
   assert.match(store.read('persona-shipped', 'soul'), /audit/);
   assert.match(store.read('persona-shipped', 'memory'), /^# MEMORY — Smoke Auditor/);
+  assert.doesNotMatch(store.read('persona-shipped', 'memory'), /multiagent coding|cd studio|What this project is/);
 
   // And none of it burns banner text into a real prompt.
   const { AgentLoop } = require('../agent/agent-loop.cjs');
@@ -378,6 +380,31 @@ test('the SHIPPED studio/agent templates scaffold a correct, banner-free agent',
   assert.match(prompt, /Smoke Auditor/);
   assert.match(prompt, /<untrusted_data>/, 'memory is still fenced');
   assert.doesNotMatch(prompt, /TEMPLATE —/, 'the banner never reaches the prompt');
+});
+
+test('legacy Studio notes are hidden from prompts and tool reads without changing the file', async t => {
+  const root = tmpRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new AgentSoulStore(root);
+  const { TOOLS } = require('../agent/tool-registry.cjs');
+  for (const newline of ['\n', '\r\n']) {
+    const original = ('# MEMORY — Chat\n\nMy first note.\n\n' + LEGACY_STUDIO_NOTES
+      + '\n\nMy later note.\n').replaceAll('\n', newline);
+    store.write('chat', 'memory', original);
+    const result = await TOOLS.memory.execute({ op: 'read' }, { soulStore: store, soulKey: 'chat' });
+    for (const text of [store.block('chat'), result.memory]) {
+      assert.match(text, /My first note/);
+      assert.match(text, /My later note/);
+      assert.doesNotMatch(text, /multiagent coding|cd studio|Core conventions/);
+    }
+    assert.equal(store.read('chat', 'memory'), original);
+    store.append('chat', 'memory', 'Newest note.');
+    assert.match(store.read('chat', 'memory'), /cd studio/);
+    assert.match(store.block('chat'), /Newest note/);
+  }
+  const customized = LEGACY_STUDIO_NOTES.replace('REACH Studio', 'My own workspace');
+  store.write('chat', 'memory', customized);
+  assert.match(store.block('chat'), /My own workspace/);
 });
 
 test('remove deletes the directory only when asked explicitly', () => {

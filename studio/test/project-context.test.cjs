@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { identifyProject } = require('../agent/project-context.cjs');
+const { identifyProject, readProjectRules } = require('../agent/project-context.cjs');
 
 function project(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'project-identity-'));
@@ -26,10 +26,25 @@ test('project identity reads branding evidence and never carries it to a differe
   assert.doesNotMatch(JSON.stringify(second), /SimpleRAG|RAGWorkspace/);
 });
 
-test('missing, invalid, and oversized metadata leave a usable folder identity', t => {
+test('only complete headings within the bounded README prefix count as evidence', t => {
+  const root = project(t);
+  const padding = 'x'.repeat(70 * 1024);
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'oversized', padding }));
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), 'rules\n' + padding);
+  fs.writeFileSync(path.join(root, 'README.md'), '# SignalR.E.A.C.H\r\n' + padding);
+  assert.deepEqual(identifyProject(root).evidence, [
+    { path: 'README.md', field: 'heading', value: 'SignalR.E.A.C.H' },
+  ]);
+  assert.equal(readProjectRules(root), null);
+  for (const text of [padding + '\n# Too late\n', '# Partial ' + padding, '# Binary\n\0' + padding]) {
+    fs.writeFileSync(path.join(root, 'README.md'), text);
+    assert.deepEqual(identifyProject(root).evidence, []);
+  }
+});
+
+test('missing and invalid metadata leave a usable folder identity', t => {
   const root = project(t);
   fs.writeFileSync(path.join(root, 'package.json'), '{ invalid json');
-  fs.writeFileSync(path.join(root, 'README.md'), '# Unusable oversized metadata\n' + 'x'.repeat(70 * 1024));
   const identity = identifyProject(root);
   assert.equal(identity.name, path.basename(root));
   assert.deepEqual(identity.evidence, []);

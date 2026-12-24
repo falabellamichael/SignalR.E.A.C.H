@@ -1,8 +1,7 @@
 'use strict';
 
 /* Reach Studio — agent run control, ported from the VS Code extension's
- * media/agent-run.js. The protocol text the model sees, the strict fence
- * parser, and the decide() state machine are identical so behaviour matches.
+ * media/agent-run.js. Studio also checks evidence for workspace inspections.
  */
 
 const protocol = 'AGENT RUN CONTROL (required; ordinary prose never ends the task):\n'
@@ -61,6 +60,21 @@ function parse(text) {
     control: !invalid && blocks.length === 1 ? blocks[0] : null, invalid };
 }
 
+// Only direct requests to inspect the selected workspace need a new observation.
+// Keep advice, quoted examples and requests to use existing information conversational.
+function requestsWorkspaceInspection(text) {
+  const request = String(text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (/\b(?:no tools|from memory|using only|(?:from|based on|using) (?:the )?(?:previous|prior|above|existing|pasted|provided))\b/.test(request)
+    || /\b(?:without|do not|don['’]t) (?:using |calling |any )?(?:tools?|read\w*|inspect\w*|scan(?:ning)?|access\w*|open\w*)\b/.test(request)) return false;
+  const task = request.replace(/^(?:(?:please|can you|could you|would you|kindly|go ahead and|now|actually),? )+/, '');
+  const target = task
+    .replace(/^(?:inspect|read|scan|review|explore|summari[sz]e|list|look (?:at|through|inside)|check out)(?: and (?:inspect|summari[sz]e|read))? /, '')
+    .replace(/^(?:give me |write )?(?:a |an )?(?:brief |short |concise )?(?:summary|overview) of /, '')
+    .replace(/^(?:(?:show me )?what(?:'s| is) (?:in|inside)|show me (?:the )?contents of) /, '');
+  if (target === task) return false;
+  return /^(?:(?:the|this|my|our|current|selected|bound|open|local|entire|whole|project|root) )*(?:workspace|folder|directory|project|repository|repo|codebase|files)(?: (?:tree|structure|contents|files))?(?=$|[,.!?]| (?:and|in|for|please|now|again|without|then|under|at|with|to)\b)/.test(target);
+}
+
 function decide(run, input) {
   const state = { ...run, todos: Array.isArray(run.todos) ? run.todos : [] };
   const end = (status, reason, action) => ({ state: { ...state, status, reason }, action, reason });
@@ -76,6 +90,18 @@ function decide(run, input) {
   }
   const open = state.todos.filter(t => !['completed', 'cancelled'].includes(t.status));
   if (input.control?.status === 'complete' && !open.length && !input.invalid) {
+    if (input.inspection) {
+      // A failed read or an unrelated tool resets noActionRounds. It must
+      // never buy unlimited retries for the same unsupported completion.
+      const reason = 'No successful workspace inspection was recorded for this request.';
+      if (!input.inspection.available || state.inspectionRetry || input.rounds >= input.roundLimit) {
+        const detail = input.inspection.available ? 'The requested inspection is unfinished.' : 'Workspace inspection tools are unavailable.';
+        return { ...end('paused', reason + ' ' + detail, 'pause'), rejectedCompletion: true };
+      }
+      return { action: 'continue', rejectedCompletion: true, reason,
+        state: { ...state, inspectionRetry: true, status: 'running', reason },
+        instruction: input.inspection.instruction };
+    }
     return end('completed', input.control.summary, 'complete');
   }
   if (input.native) {
@@ -127,4 +153,4 @@ function decide(run, input) {
   return { state: { ...state, status: 'running', reason }, action: 'continue', reason, instruction };
 }
 
-module.exports = { protocol, actionResponseReminder, start, parse, decide };
+module.exports = { protocol, actionResponseReminder, start, parse, decide, requestsWorkspaceInspection };

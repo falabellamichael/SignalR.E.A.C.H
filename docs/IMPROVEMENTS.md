@@ -268,7 +268,7 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4/
 | `studio/preload.cjs lines` | 252 |
 | `studio/agent modules` | 117 |
 | `studio/renderer scripts` | 57 |
-| `studio/test files` | 149 |
+| `studio/test files` | 150 |
 | `static IPC handlers` | 123 |
 | `preload invoke channels` | 122 |
 | `IPC manifest entries` | 124 |
