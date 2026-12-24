@@ -79,6 +79,8 @@ class MemoryStore {
     const r = this._rec(id);
     for (let i = r.messages.length - 1; i >= 0; i--) {
       const m = r.messages[i];
+      // Never relay a rejected inspection claim to a crew or a later agent.
+      if (m?._reachMeta?.rejectedCompletion) return '';
       if (m && m.role === 'assistant' && typeof m.content === 'string' && m.content.trim()) {
         return m.content.trim();
       }

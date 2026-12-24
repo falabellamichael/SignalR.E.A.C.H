@@ -22,6 +22,7 @@ const { runFileScan } = require('./file-scan.cjs');
 const { PARAMS, COMMAND_PATHS } = require('./tool-params.cjs');
 const { resolveInProject } = require('./paths.cjs');
 const { lookupRemoved } = require('./live-context.cjs');
+const { memoryForModel } = require('./agent-soul.cjs');
 
 function scanBudget(limit) {
   const deadline = Date.now() + 10000;
@@ -400,7 +401,7 @@ const CORE_TOOLS = {
       const { store, key } = resolved;
       const op = String(args.op || 'read').trim().toLowerCase();
       if (op === 'read') {
-        const text = store.read(key, 'memory');
+        const text = memoryForModel(store.read(key, 'memory'));
         return text ? { ok: true, op: 'read', memory: text }
           : { ok: true, op: 'read', memory: '', note: 'This agent has no MEMORY.md yet.' };
       }

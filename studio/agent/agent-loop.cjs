@@ -20,7 +20,7 @@ const { readChatResponse, emptyReplyDiagnostic, providerErrorDetails, isTransien
 const { retryAfterMs, retryDelayMs, isRetryableStatus, isNgrokTunnelUnavailable } = require('./retry.cjs');
 // One adaptive provider-origin gate, shared by every loop on the same provider.
 const { gateFor, gateKeyFor, rateLimitInfoFrom, rateLimitDiagnostic } = require('./rate-limit.cjs');
-const { protocol, actionResponseReminder, start, decide } = require('./agent-run.cjs');
+const { protocol, actionResponseReminder, start, decide, requestsWorkspaceInspection } = require('./agent-run.cjs');
 const { actionInstruction, nativeInstruction, toolDefs, schema: actionSchema } = require('./agent-action.cjs');
 const { parseAgentResponse, extractToolBlocks, chatDisplayText, chatPreviewText } = require('./agent-response.cjs');
 const { runToolCall, toolHeadline } = require('./agent-tool-runner.cjs');
@@ -45,6 +45,7 @@ const { netForAgent } = require('./net-registry.cjs');
 
 const DEFAULT_MODEL = 'gemma-4-12b-qat';
 const RATE_LIMIT_RETRIES = 3;
+const INSPECTION_TOOLS = new Set(['list', 'read', 'glob', 'search', 'code.index', 'code.context', 'code.search', 'code.impact']);
 
 function normalizeUserInput(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -212,6 +213,27 @@ class AgentLoop {
     return rules + this._buildBaseSystemPrompt() + connections;
   }
 
+  _pendingInspection({ retry = false } = {}) {
+    if (this.inspectionFrom == null || !this.running) return null;
+    if (this.turnResults.some((result, index) => index >= this.inspectionFrom
+      && INSPECTION_TOOLS.has(result.tool) && result.ok === true && !result.pending)) return null;
+    const disabled = disabledTools(this._settings(), TOOLS);
+    const available = [...INSPECTION_TOOLS].filter(name => !disabled.includes(name));
+    if (!available.length) return { available: false, instruction: 'Workspace tools are disabled. Report the blocker without claiming inspection.' };
+    // On a premature completion, give a concrete next step instead of
+    // echoing the same system guidance that the model already ignored.
+    if (retry && available.includes('list')) {
+      return { available: true, instruction: 'Use the list tool with path "" now, or the requested subfolder.'
+        + (available.includes('read') ? ' If a summary is requested and README.md exists, use read on lines 1-40.' : '')
+        + ' Report what you found with paths. Ignore earlier descriptions of the workspace.' };
+    }
+    const first = available.includes('list') ? 'Use list with path "" for the project root or the requested subfolder.'
+      : 'Inspect the requested scope with an enabled workspace tool (' + available.join(', ') + ').';
+    return { available: true, instruction: first
+      + (available.includes('read') ? ' For a summary, read a relevant file such as the first 40 lines of README.md if present.' : '')
+      + ' Report actual findings with paths. Ignore earlier guesses. If inspection is impossible, report the blocker.' };
+  }
+
   _buildBaseSystemPrompt() {
     if (this.promptBuilder) return this.promptBuilder(this);
     const settings = this._settings(), controls = features(settings);
@@ -245,6 +267,7 @@ class AgentLoop {
     // durable definition and the role read as one identity block. '' when the
     // agent has no files — which is every agent that has never been scaffolded.
     const soul = this.soulKey ? soulPromptBlock(this.soulStore, this.soulKey) : '';
+    const inspection = this._pendingInspection();
     /* The '# How you work' block below is a condensed port of the Codex CLI
      * agent prompt (reverse-engineered from the installed codex binary,
      * v0.162.x — see docs/CODEX_AGENT_DESIGN.md), adapted to REACH's
@@ -259,6 +282,7 @@ class AgentLoop {
       + 'A truncated index is partial coverage; do not present it as a comprehensive project summary. Language counts in the symbol index count symbols, not files. '
       + 'Reach DApp commands are optional and only appropriate for an actual Reach project. '
       + projectLine + projectIdentity + rulesBlock + '\n\n'
+      + (inspection ? inspection.instruction + '\n' : '')
       + (structured || this.nativeTools ? '' : 'Act like an agent: briefly explain what you will do, then emit each action as a fenced ```tool block.\n')
       /* Structured recovery mode keeps the compact pre-port block: subscription
        * bridges send exactly this contract and their 32KB gateways cannot
@@ -313,7 +337,8 @@ class AgentLoop {
     // Checkpoints are application notices, not model answers. Replaying their
     // blocked JSON teaches a resumed model to repeat the old budget failure.
     // Keep the audit transcript and verified tool results intact on disk.
-    const messages = workingMessages(agent).filter(m => !['budget-checkpoint', 'project-memory'].includes(m._reachMeta?.source));
+    const messages = workingMessages(agent).filter(m => !m._reachMeta?.rejectedCompletion
+      && !['budget-checkpoint', 'project-memory'].includes(m._reachMeta?.source));
     if (this._budgetRecoveryPending()) {
       messages.push({ role: 'system', content: 'RECOVER THE UNFINISHED TASK: The previous application checkpoint paused the run; it did not complete the task. No actions from the unfinished output were executed. Use only the verified tool results above as evidence of work done. Return the next small executable action now. If a file still needs creating, write a small working scaffold first and extend it in later rounds. Verify file contents with read before claiming a file was created or changed. Do not repeat a budget notice or claim that unexecuted work already exists.' });
     }
@@ -992,6 +1017,8 @@ class AgentLoop {
     let restart = false;
     for (const item of this.steering.splice(0)) {
       restart ||= item.nurse;
+      if (this.projectDir && requestsWorkspaceInspection(item.content)) this.inspectionFrom = this.turnResults.length;
+      else if (item.nurse) this.inspectionFrom = null;
       this.store.appendMessage(this.agentId, { role: 'user', content: item.content, _reachMeta: { source: item.nurse ? 'nurse-user' : 'user-steering', messageId: item.id } });
       this._emit('message', { role: 'user', content: item.content });
       this._emit('steering-applied', { id: item.id });
@@ -1060,6 +1087,11 @@ class AgentLoop {
 
     this.running = true;
     this.turnResults = [];
+    // Resolve the human task once, before retention, compaction or tool summaries
+    // can displace it. A paused turn's "continue" retains its original request.
+    const task = agent.messages.findLast(m => m.role === 'user' && (!m._reachMeta?.source
+      || ['user', 'user-steering', 'nurse-user', 'team-user'].includes(m._reachMeta.source)));
+    this.inspectionFrom = this.projectDir && requestsWorkspaceInspection(task?._reachMeta?.display || task?.content) ? 0 : null;
     this.jevRepairUsed = false;
     this.readMemo = this._budgets().memoizeReads ? new ReadMemo(this.projectDir) : null;
     this._rateLimitRetries = 0;
@@ -1189,6 +1221,7 @@ class AgentLoop {
           validationError: parsed.error,
           edits: Object.keys(this._agent()?.pendingEdits || {}).length > 0,
           tools: !parsed.invalid && parsed.actions.length > 0,
+          inspection: parsed.control?.status === 'complete' && this._pendingInspection({ retry: true }),
           rounds: round + 1,
           roundLimit: cap(this._budgets().maxRounds),
           retryLimit: this._budgets().retryLimit,
@@ -1212,7 +1245,7 @@ class AgentLoop {
         const net = netForAgent(this.agentId);
         const protocolPause = decision.action === 'pause'
           && /stopped calling tools|usable action after structured recovery/.test(decision.reason || '');
-        if (['complete', 'continue'].includes(decision.action) || protocolPause) {
+        if (!decision.rejectedCompletion && (['complete', 'continue'].includes(decision.action) || protocolPause)) {
           if (round + 1 < cap(this._budgets().maxRounds)) {
             peerMessages = net?.takePendingMessages?.(this.agentId) || [];
             if (peerMessages.length) decision = {
@@ -1225,15 +1258,16 @@ class AgentLoop {
               reason: 'Unread crew messages remain at the round limit. Resume with the queued information before completing.' } };
           }
         }
-        const provisional = decision.action === 'continue';
+        const provisional = decision.action === 'continue' || !!decision.rejectedCompletion;
         // A native control turn can have empty content (the answer lives in
         // task_complete.summary) — store the display so lastAssistantText and
         // the member harvest see the real final answer.
         const storedContent = content.trim() ? content : (parsed.display || content);
-        this._emit('message-end', { role: 'assistant', content: parsed.display, question: parsed.confirm,
-          thought: reply.reasoning || '', provisional });
+        this._emit('message-end', { role: 'assistant', content: decision.rejectedCompletion ? '' : parsed.display, question: parsed.confirm,
+          thought: decision.rejectedCompletion ? '' : reply.reasoning || '', provisional });
         this.store.appendMessage(this.agentId, { role: 'assistant', content: storedContent,
           _reachMeta: { display: parsed.display, question: parsed.confirm || null,
+            ...(decision.rejectedCompletion ? { rejectedCompletion: true } : {}),
             ...(parsed.error ? { validationError: parsed.error } : {}),
             ...(reply.reasoning?.trim() ? { thought: reply.reasoning } : {}),
             ...(reply.budgetFallback ? { source: 'budget-checkpoint' } : provisional ? { source: 'recovery-attempt' } : {}) } });

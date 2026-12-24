@@ -6,11 +6,24 @@ const path = require('node:path');
 const MAX_METADATA_BYTES = 64 * 1024;
 const MAX_RULES_CHARS = 6000;
 
-function readMetadata(root, relative) {
+function readMetadata(root, relative, { allowPrefix = false } = {}) {
   try {
     const file = path.join(root, relative);
     const stat = fs.lstatSync(file);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_METADATA_BYTES) return '';
+    if (!stat.isFile() || stat.isSymbolicLink()) return '';
+    if (stat.size > MAX_METADATA_BYTES) {
+      if (!allowPrefix) return '';
+      // Only README headings can be extracted from a partial file. Discard
+      // the last partial line, including any split UTF-8 character.
+      const fd = fs.openSync(file, 'r');
+      try {
+        const buffer = Buffer.alloc(MAX_METADATA_BYTES);
+        const bytes = fs.readSync(fd, buffer, 0, buffer.length, 0);
+        const prefix = buffer.subarray(0, bytes);
+        const end = prefix.lastIndexOf(10);
+        return end < 0 || prefix.includes(0) ? '' : prefix.toString('utf8', 0, end);
+      } finally { fs.closeSync(fd); }
+    }
     const text = fs.readFileSync(file, 'utf8');
     return text.includes('\0') ? '' : text;
   } catch { return ''; }
@@ -50,7 +63,7 @@ function identifyProject(projectDir) {
   const readme = entries.filter(file => /^readme(?:\.(?:md|markdown|rst|txt))?$/i.test(file))
     .sort((a, b) => Number(!/\.md$/i.test(a)) - Number(!/\.md$/i.test(b)) || a.localeCompare(b))[0];
   if (readme) {
-    const title = readMetadata(root, readme).match(/^\s{0,3}#{1,2}\s+([^\r\n]+)/m);
+    const title = readMetadata(root, readme, { allowPrefix: true }).match(/^\s{0,3}#{1,2}\s+([^\r\n]+)/m);
     if (title) heading = add(readme, 'heading', title[1].replace(/\s+#+\s*$/, ''));
   }
   let section = '';
