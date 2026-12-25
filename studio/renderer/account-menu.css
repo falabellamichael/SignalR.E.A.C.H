@@ -1,4 +1,4 @@
-.account-bubble { position: relative; flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 1px solid var(--gold-dim); border-radius: 50%; color: var(--gold); background: var(--panel2); font: 700 15px/1 'Segoe UI', sans-serif; cursor: pointer; }
+.account-bubble { position: relative; flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid var(--gold-dim); border-radius: 50%; color: var(--gold); background: var(--panel); font: 700 13px/1 'Segoe UI', sans-serif; cursor: pointer; transition: background .14s ease, border-color .14s ease; }
 #account-menu-avatar { display: block; line-height: 1; text-align: center; }
 .account-bubble:hover, .account-bubble[aria-expanded="true"] { background: var(--hover); border-color: var(--gold); }
 .account-bubble:focus-visible, .account-menu button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
@@ -33,7 +33,7 @@
 .account-menu .home-wallet-holdings { padding: 12px 0; border-top: 1px solid var(--line); }
 .account-menu .home-wallet-balance { margin: 5px 0; color: var(--text); font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .account-menu #page-settings { display: flex; flex-direction: column; min-width: 0; }
-.account-menu .settings-nav { flex: 0 0 auto; flex-direction: row; flex-wrap: wrap; gap: 6px; padding: 0 0 14px; border: 0; border-bottom: 1px solid var(--line); }
+.account-menu .settings-nav { flex: 0 0 auto; margin: 0; flex-direction: row; flex-wrap: wrap; gap: 6px; padding: 0 0 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; border-bottom: 1px solid var(--line); }
 .account-menu .settings-nav button { font-size: 12px; padding: 7px 10px; }
 .account-menu .settings-scroll { overflow: visible; padding: 16px 0 0; }
 .account-menu .settings-scroll .settings-panel { max-width: none; padding-bottom: 0; }

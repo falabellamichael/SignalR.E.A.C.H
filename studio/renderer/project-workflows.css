@@ -1,16 +1,74 @@
 #page-projects > .work { overflow-y: auto; }
-#page-projects #project-view { min-height: min-content; }
-#page-projects .log { flex: 1 0 140px; }
+#page-projects #project-view { min-height: min-content; gap: 16px; }
+#page-projects .project-head {
+  align-items: flex-end;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+#page-projects #project-name {
+  font-family: 'Bell MT', Georgia, serif;
+  font-size: clamp(28px, 2.8vw, 40px);
+  font-weight: normal;
+  line-height: 1.06;
+  letter-spacing: -.02em;
+  color: var(--text);
+}
+#page-projects #project-path {
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 11.5px;
+  color: var(--dim);
+  margin-top: 6px;
+}
+#page-projects .project-actions button { border-radius: 7px; font-weight: 600; }
+#page-projects .project-actions button.ghost { background: var(--panel2); color: var(--text); }
+#page-projects .project-actions button.ghost:hover:not(:disabled) { border-color: var(--gold-dim); color: var(--gold); }
+#page-projects .cmdbar {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--shadow) 22%, transparent);
+}
+#page-projects .cmdbar button.gold { border-radius: 7px; font-weight: 600; }
+#page-projects .project-run-split #btn-run { border-radius: 7px 0 0 7px; }
+#page-projects .project-run-split #btn-run-options { border-radius: 0 7px 7px 0; }
+#page-projects .log {
+  flex: 1 0 160px;
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--shadow) 24%, transparent);
+}
+#page-projects #no-project .big-mark {
+  background: var(--panel2);
+  border-color: var(--gold-dim);
+  border-radius: 20px;
+}
+#page-projects #no-project > p:first-of-type {
+  font-family: 'Bell MT', Georgia, serif;
+  font-size: 22px;
+  color: var(--text);
+}
 #project-workflows { flex-shrink: 0; min-width: 0; }
-.project-workflow-panel { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-.project-workflow-panel > summary { cursor: pointer; padding: 12px 14px; color: var(--gold); font-size: 14px; }
-.project-workflow-intro { padding: 0 14px 12px; color: var(--dim); font-size: 12px; line-height: 1.5; }
-.project-workflow-form { padding: 0 14px 14px; display: grid; gap: 10px; min-width: 0; }
-.project-workflow-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 8px; }
-.project-workflow-card { text-align: left; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.project-workflow-card strong { color: var(--text); font-size: 12px; font-weight: 600; }
-.project-workflow-card span { color: var(--dim); font-size: 11px; line-height: 1.4; }
-.project-workflow-card[aria-pressed="true"] { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 7%, var(--panel)); }
+.project-workflow-panel {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  box-shadow: 0 6px 24px color-mix(in srgb, var(--shadow) 24%, transparent);
+  overflow: hidden;
+}
+.project-workflow-panel > summary {
+  cursor: pointer; padding: 13px 18px; background: var(--panel2);
+  color: var(--gold); font-size: 13px; font-weight: 600; letter-spacing: .02em;
+}
+.project-workflow-panel[open] > summary { border-bottom: 1px solid var(--line); }
+.project-workflow-intro { padding: 12px 18px; color: var(--dim); font-size: 12px; line-height: 1.5; }
+.project-workflow-form { padding: 0 18px 18px; display: grid; gap: 12px; min-width: 0; }
+.project-workflow-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 10px; }
+.project-workflow-card {
+  text-align: left; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  border-radius: 9px; background: var(--card);
+}
+.project-workflow-card strong { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.project-workflow-card span { color: var(--dim); font-size: 11px; line-height: 1.45; }
+.project-workflow-card[aria-pressed="true"] { border-color: var(--gold-dim); background: var(--user-bg); }
 .project-workflow-description { font-size: 12px; line-height: 1.5; color: var(--text); margin: 0; }
 .project-workflow-form > label { color: var(--dim); font-size: 12px; }
 .project-workflow-requirements { width: 100%; min-width: 0; min-height: 54px; max-height: 180px; resize: vertical; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; font: inherit; font-size: 12px; }

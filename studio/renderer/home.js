@@ -607,6 +607,10 @@
     linkedProjectDir = String(event.detail?.dir || '');
     void refreshProjects();
   });
+  window.addEventListener('reach:projects-changed', event => {
+    if (event.detail?.removedDir && linkedProjectDir === event.detail.removedDir) linkedProjectDir = '';
+    void refreshProjects();
+  });
   els.commandMode?.addEventListener('change', syncProjectPath);
   els.commandInput?.addEventListener('input', syncProjectPath);
   els.commandInput?.addEventListener('keydown', event => {

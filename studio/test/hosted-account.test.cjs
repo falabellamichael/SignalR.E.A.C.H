@@ -334,3 +334,15 @@ test('cancel before auth-start completes prevents opening a stale login', async 
   await manager.configure('https://reach.test'); const connecting = manager.connect(); manager.cancel(); await finish(); await connecting;
   assert.equal(f.opened.length, 0); assert.equal(manager.state().status, 'disconnected');
 });
+
+test('managedConnection and hydrate preserve cached model capabilities on reach_hosted', async t => {
+  const f = fixture(t);
+  await f.manager.configure('https://reach.test');
+  const caps = [{ endpoint: 'https://reach.test/v1', model: 'nemotron-cascade-3-30b-a3b', contextTokens: 524288 }];
+  const hydrated = f.manager.hydrate({
+    activeConnection: MANAGED_ID,
+    connections: [{ id: MANAGED_ID, endpoint: 'https://reach.test/v1', model: 'nemotron-cascade-3-30b-a3b', capabilities: caps }],
+  });
+  const row = hydrated.connections.find(c => c.id === MANAGED_ID);
+  assert.deepEqual(row.capabilities, caps);
+});

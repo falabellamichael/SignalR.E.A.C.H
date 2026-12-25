@@ -235,7 +235,32 @@ async function removeRememberedProject(project, button) {
     button.disabled = true;
     const result = await reachApi.removeProject(project.dir);
     if (!result.ok) throw new Error(result.err || 'Could not remove project.');
+    if (currentProject?.dir === project.dir) {
+      saveVisibleCommandDraft();
+      currentProject = null;
+      visibleCommandTab = null;
+      window.ReachCurrentProjectDir = '';
+      projectName.textContent = '';
+      projectPath.textContent = '';
+      projectView.classList.add('hidden');
+      noProject.classList.remove('hidden');
+      projectWorkflows.sync();
+    }
+    if (currentAgent?.dir === project.dir) {
+      rememberNewChatDraft();
+      currentAgent = null;
+      syncSelectedTeamRun();
+      agentRunning = false;
+      streamBubble = null;
+      recoveryBubble = null;
+      agentView.classList.add('hidden');
+      noAgent.classList.remove('hidden');
+    }
+    if (agentProjectDir === project.dir) agentProjectDir = null;
     await Promise.all([loadProjectList(), loadAgentProjectSelect()]);
+    await loadAgentTree();
+    window.dispatchEvent(new CustomEvent('reach:projects-changed', { detail: { removedDir: project.dir } }));
+    queueWorkspaceSessionSave();
     if (restoreFocus && $('#page-projects').classList.contains('active')) {
       (projectList.querySelector('.project-open') || $('#btn-open')).focus();
     }

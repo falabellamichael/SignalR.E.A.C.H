@@ -11,11 +11,23 @@ const { providerRequestOptions, providerFetch } = require('./endpoint.cjs');
 // infer one from the other or guess an input scope absent from the catalog.
 function modelInputLimits(model) {
   if (!model || typeof model !== 'object') return {};
+  const caps = model.capabilities && typeof model.capabilities === 'object' ? model.capabilities : null;
+  const pickPositive = (...keys) => {
+    for (const k of keys) {
+      if (Number.isSafeInteger(model[k]) && model[k] > 0) return model[k];
+      if (caps && Number.isSafeInteger(caps[k]) && caps[k] > 0) return caps[k];
+    }
+    return 0;
+  };
   const facts = {};
-  for (const [wire, local] of [['max_input_bytes', 'maxInputBytes'], ['max_input_tokens', 'maxInputTokens'], ['context_window', 'contextTokens']]) {
-    if (Number.isSafeInteger(model[wire]) && model[wire] > 0) facts[local] = model[wire];
-  }
-  if (['messages', 'request_fields', 'request'].includes(model.input_limit_scope)) facts.inputLimitScope = model.input_limit_scope;
+  const maxInputBytes = pickPositive('max_input_bytes');
+  const maxInputTokens = pickPositive('max_input_tokens');
+  const contextTokens = pickPositive('context_window', 'context_length', 'max_model_len', 'max_context_length');
+  if (maxInputBytes) facts.maxInputBytes = maxInputBytes;
+  if (maxInputTokens) facts.maxInputTokens = maxInputTokens;
+  if (contextTokens) facts.contextTokens = contextTokens;
+  const scope = model.input_limit_scope ?? caps?.input_limit_scope;
+  if (['messages', 'request_fields', 'request'].includes(scope)) facts.inputLimitScope = scope;
   if (!facts.inputLimitScope) delete facts.maxInputBytes;
   return facts;
 }

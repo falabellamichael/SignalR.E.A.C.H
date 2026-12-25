@@ -7,7 +7,10 @@ const { startPageProxy, pageProxyUrl, stopPageProxy } = require('../vscode/brows
 test('page proxy preserves file URLs and assets while denying unauthenticated root access', async t => {
   const requests = [];
   const upstream = http.createServer((req, res) => {
-    requests.push(req.url);
+    // Ignore stray localhost port-scanner probes (e.g. sibling test suites
+    // probing /version on ephemeral ports) that did not come via the proxy.
+    const fromProxy = String(req.headers['user-agent'] || '').includes('Chrome/');
+    if (fromProxy) requests.push(req.url);
     if (req.url === '/docs/page.html?q=one') {
       res.setHeader('Content-Type', 'text/html');
       res.end('<html><head></head><body>Fixture page</body></html>');

@@ -10,7 +10,7 @@
 (() => {
   const $ = sel => document.querySelector(sel);
 
-  const els = { list: $('#ab-list'), build: $('#ab-build'), tagline: $('#ab-tagline') };
+  const els = { list: $('#ab-list'), build: $('#ab-build'), tagline: $('#ab-tagline'), versionLine: $('#ab-version-line') };
   let loaded = false;
 
   function row(dl, key, value) {
@@ -35,6 +35,7 @@
 
     if (info) {
       row(els.list, 'Version', info.version);
+      if (els.versionLine) els.versionLine.textContent = info.version ? `Version ${info.version}` : '';
       row(els.list, 'Application', info.name);
       row(els.list, 'Platform', `${info.platform} ${info.arch}`);
       row(els.list, 'Electron', info.electron);
@@ -67,6 +68,14 @@
       if (els.tagline) els.tagline.textContent =
         'Desktop workspace for local AI agents, prompt engineering, and project telemetry.';
     }
+  }
+
+  for (const btn of document.querySelectorAll('#page-about [data-about-view]')) {
+    btn.addEventListener('click', () => {
+      const view = btn.dataset.aboutView;
+      if (typeof showTab === 'function') showTab(view);
+      else document.getElementById('rail-' + view)?.click();
+    });
   }
 
   window.ReachAbout = { sync };

@@ -362,7 +362,8 @@ function createHostedAccount({ file, safeStorage, fetchImpl = globalThis.fetch, 
     if (!baseUrl) return null;
     return { id: MANAGED_ID, name: 'REACH subscription', endpoint: baseUrl + '/v1',
       accessKey: session?.accessToken || '', model: text(existing.model) || account?.allowedModels?.[0]?.id || '',
-      enabled: existing.enabled !== false };
+      enabled: existing.enabled !== false,
+      ...(Array.isArray(existing.capabilities) && existing.capabilities.length ? { capabilities: existing.capabilities } : {}) };
   }
   function hydrate(settings) {
     const current = settings.connections?.find(connection => connection.id === MANAGED_ID);

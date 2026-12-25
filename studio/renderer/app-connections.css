@@ -1,5 +1,6 @@
-.app-connections-grid{display:grid;grid-template-columns:1fr;gap:6px}
-.app-connection-card{border:1px solid var(--line,#46533a);background:var(--panel2,#20281c);border-radius:7px;padding:8px 10px;color:var(--text,#e5ecd7);font:13px/1.5 system-ui,sans-serif;min-width:0}
+.app-connections-grid{display:grid;grid-template-columns:1fr;gap:10px}
+.app-connection-card{border:1px solid var(--line,#46533a);background:var(--panel,#111111);border-radius:10px;padding:12px 14px;color:var(--text,#e5ecd7);font:13px/1.5 system-ui,sans-serif;min-width:0;transition:border-color .14s ease}
+.app-connection-card:hover{border-color:var(--gold-dim,#7eae42)}
 .app-connection-card h3{font-size:12px;margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .app-connection-header{display:flex;align-items:center;gap:8px;min-height:22px;cursor:pointer;list-style:none}
 .app-connection-header::-webkit-details-marker{display:none}
