@@ -1,5 +1,12 @@
 # Changelog
 
+## [26.12.3](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.2...v26.12.3) (2026-12-25)
+
+
+### Features
+
+* **studio:** apply FigCraft UI upgrades and fix project removal and Nemotron context ([#242](https://github.com/falabellamichael/SignalR.E.A.C.H/issues/242)) ([c8b148a](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/c8b148aedd18c0ac2682d3d3ba54a3c57ff915cb))
+
 ## [26.12.2](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.1...v26.12.2) (2026-12-24)
 
 
