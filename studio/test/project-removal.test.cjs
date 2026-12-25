@@ -48,3 +48,32 @@ test('a persistence failure leaves the project remembered', () => {
   assert.equal(f.projects().length, 2);
   assert.equal(f.writes(), 0);
 });
+test('Agents project selector does not resurrect removed projects from saved chats', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../renderer/app-agents.js'), 'utf8');
+  const start = source.indexOf('async function loadAgentProjectSelect()');
+  const end = source.indexOf("$('#agent-project-select').onchange", start);
+  assert.ok(start >= 0 && end > start, 'loadAgentProjectSelect must exist');
+  const options = [];
+  const select = {
+    value: '',
+    set innerHTML(v) { if (v === '') options.length = 0; },
+    appendChild(opt) { options.push(opt); },
+  };
+  const ctx = {
+    projectSelectionRevision: 1,
+    agentProjectDir: '/removed/project',
+    currentProject: null,
+    agents: [],
+    reachApi: {
+      getProjects: async () => [{ name: 'Kept', dir: '/kept/project' }],
+      agents: { list: async () => [{ id: 'a1', dir: '/removed/project' }, { id: 'a2', dir: '/kept/project' }] },
+    },
+    $: sel => (sel === '#agent-project-select' ? select : null),
+    document: { createElement: () => ({ value: '', textContent: '', title: '' }) },
+  };
+  vm.runInNewContext(`${source.slice(start, end)}; this.run = loadAgentProjectSelect;`, ctx);
+  await ctx.run();
+  assert.deepEqual(options.map(o => o.value), ['/kept/project']);
+  assert.equal(ctx.agentProjectDir, '/kept/project');
+  assert.equal(select.value, '/kept/project');
+});

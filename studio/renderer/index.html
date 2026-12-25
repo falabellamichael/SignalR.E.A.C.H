@@ -331,6 +331,7 @@
         <div id="project-view" class="hidden">
           <div class="project-head">
             <div>
+              <p class="page-kicker">REACH STUDIO <span aria-hidden="true">/</span> PROJECTS</p>
               <h2 id="project-name"></h2>
               <div id="project-path" class="path"></div>
             </div>
@@ -509,7 +510,7 @@
     <section id="page-create" class="page">
       <div class="create-workbench">
         <div class="create-heading">
-          <div class="create-heading-title"><h1>Create</h1><p id="create-summary">Teams and agents</p></div>
+          <div class="create-heading-title"><p class="page-kicker">REACH STUDIO <span aria-hidden="true">/</span> CREATE</p><div class="create-heading-row"><h1>Create</h1><p id="create-summary">Teams and agents</p></div></div>
           <div class="create-heading-actions">
             <button id="btn-new-team" class="gold" type="button"><i class="create-icon icon-plus" aria-hidden="true"></i>New team</button>
             <button id="btn-new-persona" class="ghost" type="button"><i class="create-icon icon-plus" aria-hidden="true"></i>New agent</button>
@@ -684,30 +685,79 @@
     <section id="page-workspace" class="page">
       <div class="ws-wrap">
         <header class="ws-head">
-          <h2>Workspace</h2>
-          <p class="dim" id="ws-stamp">Sampling local system telemetry&hellip;</p>
+          <div class="ws-head-copy">
+            <p class="page-kicker">REACH STUDIO <span aria-hidden="true">/</span> WORKSPACE</p>
+            <h2>Workspace</h2>
+            <p class="dim" id="ws-stamp">Sampling local system telemetry&hellip;</p>
+          </div>
           <div class="ws-head-actions">
-            <label class="check"><input type="checkbox" id="ws-live" checked /> Live</label>
+            <label class="check ws-live-pill"><span class="ws-live-dot" aria-hidden="true"></span><input type="checkbox" id="ws-live" checked /> Live</label>
             <button id="ws-refresh" class="ghost small">Sample now</button>
           </div>
         </header>
 
         <div class="ws-metrics" id="ws-metrics">
-          <div class="ws-metric"><span class="ws-metric-label">CPU</span><strong id="ws-cpu">&mdash;</strong><small id="ws-cpu-note" class="dim">waiting</small></div>
-          <div class="ws-metric"><span class="ws-metric-label">RAM</span><strong id="ws-ram">&mdash;</strong><small id="ws-ram-note" class="dim">waiting</small></div>
-          <div class="ws-metric"><span class="ws-metric-label">GPU</span><strong id="ws-gpu">&mdash;</strong><small id="ws-gpu-note" class="dim">waiting</small></div>
-          <div class="ws-metric"><span class="ws-metric-label">Uptime</span><strong id="ws-uptime">&mdash;</strong><small id="ws-uptime-note" class="dim">waiting</small></div>
+          <div class="ws-metric ws-metric-cpu">
+            <div class="ws-metric-top">
+              <span class="ws-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="6.3" y="6.3" width="3.4" height="3.4" rx=".4" fill="currentColor"/><path d="M6 1.5v2M10 1.5v2M6 12.5v2M10 12.5v2M1.5 6h2M1.5 10h2M12.5 6h2M12.5 10h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></span>
+              <div class="ws-metric-head">
+                <span class="ws-metric-label">CPU</span>
+                <strong id="ws-cpu">&mdash;</strong>
+              </div>
+            </div>
+            <small id="ws-cpu-note" class="dim">waiting</small>
+          </div>
+          <div class="ws-metric ws-metric-ram">
+            <div class="ws-metric-top">
+              <span class="ws-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><rect x="2" y="3.5" width="12" height="9" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.5h6M5 9.5h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>
+              <div class="ws-metric-head">
+                <span class="ws-metric-label">RAM</span>
+                <strong id="ws-ram">&mdash;</strong>
+              </div>
+            </div>
+            <small id="ws-ram-note" class="dim">waiting</small>
+          </div>
+          <div class="ws-metric ws-metric-gpu">
+            <div class="ws-metric-top">
+              <span class="ws-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2 14 8 8 14 2 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg></span>
+              <div class="ws-metric-head">
+                <span class="ws-metric-label">GPU</span>
+                <strong id="ws-gpu">&mdash;</strong>
+              </div>
+            </div>
+            <small id="ws-gpu-note" class="dim">waiting</small>
+          </div>
+          <div class="ws-metric ws-metric-uptime">
+            <div class="ws-metric-top">
+              <span class="ws-metric-icon" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+              <div class="ws-metric-head">
+                <span class="ws-metric-label">Uptime</span>
+                <strong id="ws-uptime">&mdash;</strong>
+              </div>
+            </div>
+            <small id="ws-uptime-note" class="dim">waiting</small>
+          </div>
         </div>
 
         <div class="ws-board">
-          <div class="ws-col">
+          <div class="ws-col ws-col-primary">
             <section class="ws-card">
-              <div class="ws-card-head"><h3>System activity</h3><span class="dim">last 60 samples</span></div>
+              <div class="ws-card-head">
+                <h3>System activity</h3>
+                <span class="ws-legend" aria-hidden="true"><i class="ws-legend-dot peak"></i>peak <i class="ws-legend-dot avg"></i>avg</span>
+                <span class="dim">last 60 samples</span>
+              </div>
               <canvas id="ws-chart" height="150" role="img" aria-label="CPU and GPU activity history"></canvas>
               <div class="ws-axis"><span>60 samples ago</span><span>now</span></div>
             </section>
             <section class="ws-card">
-              <div class="ws-card-head"><h3>Codebase index</h3><button id="ws-index" class="ghost small">Index project</button></div>
+              <div class="ws-card-head"><h3>Top processes</h3><span class="dim">by working set</span></div>
+              <div id="ws-processes" class="ws-processes"></div>
+            </section>
+          </div>
+          <div class="ws-col ws-col-side">
+            <section class="ws-card">
+              <div class="ws-card-head"><h3>Codebase index</h3><button id="ws-index" class="gold small">Index project</button></div>
               <div id="ws-index-summary" class="ws-kv"><span class="dim">No project indexed</span></div>
               <div id="ws-index-warnings" class="ws-warnings" hidden></div>
               <div class="ws-search">
@@ -716,17 +766,11 @@
               </div>
               <div id="ws-symbol-results" class="ws-symbols" role="list"></div>
             </section>
-          </div>
-          <div class="ws-col">
             <section class="ws-card">
               <div class="ws-card-head"><h3>Endpoint</h3><button id="ws-ping" class="ghost small">Ping</button></div>
               <div id="ws-endpoint" class="ws-kv"><span class="dim">Not configured</span></div>
               <div id="ws-ping-result" class="ws-ping-result" role="status"></div>
               <p class="ws-note">Ping measures round-trip latency to the configured OpenAI-compatible endpoint. It calls <code>/models</code>; it does not modify anything.</p>
-            </section>
-            <section class="ws-card">
-              <div class="ws-card-head"><h3>Top processes</h3><span class="dim">by working set</span></div>
-              <div id="ws-processes" class="ws-processes"></div>
             </section>
           </div>
         </div>
@@ -739,8 +783,11 @@
     <section id="page-playground" class="page">
       <div class="pg-wrap">
         <header class="pg-head">
-          <h2>Prompt Studio</h2>
-          <p class="dim" id="pg-hint">One completion on the bench. Nothing is written to a conversation.</p>
+          <div class="pg-head-copy">
+            <p class="page-kicker">REACH STUDIO <span aria-hidden="true">/</span> PROMPT STUDIO</p>
+            <h2>Prompt Studio</h2>
+            <p class="dim" id="pg-hint">One completion on the bench. Nothing is written to a conversation.</p>
+          </div>
           <span id="pg-status" class="dim" role="status"></span>
         </header>
 
@@ -789,10 +836,10 @@
               <button id="pg-stop" class="ghost" type="button" disabled>Stop</button>
               <button id="pg-clear" class="ghost small" type="button">Clear</button>
               <button id="pg-copy-prompt" class="ghost small" type="button">Copy prompt</button>
-              <span class="dim pg-shortcut">Ctrl+Enter</span>
+              <kbd class="dim pg-shortcut">Ctrl+Enter</kbd>
             </div>
           </div>
-          <div class="pg-pane">
+          <div class="pg-pane pg-pane-response">
             <div class="pg-response-head">
               <label>Response</label>
             </div>
@@ -828,18 +875,57 @@
     <!-- ========== ABOUT PAGE (PRD: About REACH Studio) ========== -->
     <section id="page-about" class="page">
       <div class="ab-wrap">
-        <div class="ab-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 21.2 12 12 21.2 2.8 12Z"/><circle cx="12" cy="2.8" r="1.8" fill="currentColor" stroke="none"/><circle cx="21.2" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="21.2" r="1.8" fill="currentColor" stroke="none"/><circle cx="2.8" cy="12" r="1.8" fill="currentColor" stroke="none"/><g transform="translate(12 12) scale(.77) translate(-12 -12)"><path d="M9.2 7.2h3.4c1.6 0 2.5 1 2.5 2.4 0 1.1-.8 2-1.9 2.2l2.1 5H13.4l-1.9-4.6h-.7v4.6H9.2V7.2Zm1.6 1.4v2.2h1.7c.8 0 1.2-.5 1.2-1.1 0-.6-.5-1.1-1.2-1.1h-1.7Z" fill="currentColor" stroke="none"/></g></svg></div>
-        <h2>Reach Studio</h2>
-        <p class="dim" id="ab-tagline">Desktop workspace for local AI relays, agents, and prompt engineering.</p>
-        <dl class="ab-list" id="ab-list"></dl>
+        <div class="ab-hero">
+          <div class="ab-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 21.2 12 12 21.2 2.8 12Z"/><circle cx="12" cy="2.8" r="1.8" fill="currentColor" stroke="none"/><circle cx="21.2" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="21.2" r="1.8" fill="currentColor" stroke="none"/><circle cx="2.8" cy="12" r="1.8" fill="currentColor" stroke="none"/><g transform="translate(12 12) scale(.77) translate(-12 -12)"><path d="M9.2 7.2h3.4c1.6 0 2.5 1 2.5 2.4 0 1.1-.8 2-1.9 2.2l2.1 5H13.4l-1.9-4.6h-.7v4.6H9.2V7.2Zm1.6 1.4v2.2h1.7c.8 0 1.2-.5 1.2-1.1 0-.6-.5-1.1-1.2-1.1h-1.7Z" fill="currentColor" stroke="none"/></g></svg></div>
+          <div class="ab-hero-copy">
+            <p class="page-kicker">REACH STUDIO <span aria-hidden="true">/</span> ABOUT</p>
+            <h2>Reach Studio</h2>
+            <p class="dim" id="ab-tagline">Desktop workspace for local AI relays, agents, and prompt engineering.</p>
+            <p id="ab-version-line" class="ab-version-line"></p>
+          </div>
+          <span class="ab-license-pill">MIT LICENSE</span>
+        </div>
+
+        <div class="ab-info-grid">
+          <article class="ab-info-card">
+            <span class="ab-info-kicker">BUILT BY</span>
+            <strong>Michael Anthony Falabella</strong>
+            <p class="dim">Author and maintainer of SignalR.E.A.C.H.</p>
+          </article>
+          <article class="ab-info-card">
+            <span class="ab-info-kicker">REPOSITORY</span>
+            <strong class="ab-mono">github.com/<wbr>falabellamichael/<wbr>SignalR.E.A.C.H</strong>
+            <p class="dim">Source, issues, and release notes.</p>
+          </article>
+          <article class="ab-info-card">
+            <span class="ab-info-kicker">LICENSE</span>
+            <strong>MIT</strong>
+            <p id="ab-license" class="dim">See the LICENSE file in the SignalR.E.A.C.H repository.</p>
+          </article>
+        </div>
+
+        <section class="ab-card">
+          <h3>Runtime &amp; connection</h3>
+          <dl class="ab-list" id="ab-list"></dl>
+        </section>
+
         <section class="ab-card">
           <h3>Build status</h3>
           <dl class="ab-list" id="ab-build"></dl>
         </section>
+
         <section class="ab-card">
-          <h3>License</h3>
-          <p id="ab-license" class="dim">MIT &mdash; see the LICENSE file in the SignalR.E.A.C.H repository.</p>
+          <h3>Shortcuts</h3>
+          <div class="ab-shortcuts">
+            <button type="button" class="ab-shortcut" data-about-view="workspace"><span>Workspace dashboard</span><kbd>Ctrl+1</kbd></button>
+            <button type="button" class="ab-shortcut" data-about-view="playground"><span>Prompt Studio</span><kbd>Ctrl+2</kbd></button>
+            <button type="button" class="ab-shortcut" data-about-view="projects"><span>Projects</span><kbd>Ctrl+3</kbd></button>
+            <button type="button" class="ab-shortcut" data-about-view="agents"><span>Agents</span><kbd>Ctrl+4</kbd></button>
+            <button type="button" class="ab-shortcut" data-about-view="create"><span>Create</span><kbd>Ctrl+5</kbd></button>
+            <button type="button" class="ab-shortcut" data-about-view="settings"><span>Settings</span><kbd>Ctrl+6</kbd></button>
+          </div>
         </section>
+
         <p class="ab-credit">Built by Michael Anthony Falabella.</p>
       </div>
     </section>
@@ -851,8 +937,11 @@
     <section id="page-refactor" class="page">
       <div class="rf-wrap">
         <header class="pg-head">
-          <h2>Refactor Workbench</h2>
-          <p class="dim">Describe a change, review the proposed diff chunk by chunk, then apply it atomically. Nothing is written until you approve.</p>
+          <div class="pg-head-copy">
+            <p class="page-kicker">REACH STUDIO <span aria-hidden="true">/</span> REFACTOR WORKBENCH</p>
+            <h2>Refactor Workbench</h2>
+            <p class="dim">Describe a change, review the proposed diff chunk by chunk, then apply it atomically. Nothing is written until you approve.</p>
+          </div>
         </header>
 
         <div id="rf-noproject" class="rf-empty">
@@ -861,6 +950,7 @@
 
         <div id="rf-body" hidden>
           <div class="rf-task">
+            <div class="rf-panel-head"><span>Task</span></div>
             <label for="rf-task">Task</label>
             <textarea id="rf-task" rows="3" spellcheck="false"
               placeholder="e.g. Rename computeTotal to sumTotals everywhere it is used, and extract the duplicated formatting into a helper."></textarea>

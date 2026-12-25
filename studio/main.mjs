@@ -1333,7 +1333,31 @@ function registerIpc() {
   ipcMain.handle('agents:context', async (_e, id) => {
     const agent = getAgentStore().get(id);
     if (!agent) return null;
-    const loop = agentLoops.get(id) || new AgentLoop({ agentId: id, store: getAgentStore(), endpoint: '', projectDir: agent.dir, budgets: resolveBudgets(loadSettings(), agent.settings) });
+    const active = agentLoops.get(id);
+    if (active) return active.contextStatus();
+    const settings = loadSettings();
+    const pinnedCandidate = agent.connectionId ? connections.findConnection(settings, agent.connectionId) : null;
+    const selectedConnection = (pinnedCandidate?.enabled === false ? null : pinnedCandidate) || connections.activeConnection(settings);
+    let endpoint = selectedConnection?.endpoint || settings.endpoint || '';
+    if (endpoint) {
+      try { endpoint = await resolveEndpoint(endpoint); } catch { /* fall back to configured endpoint */ }
+    }
+    const connectionId = selectedConnection?.id || '';
+    const model = agent.model || selectedConnection?.model || settings.model || '';
+    const accessKey = selectedConnection ? selectedConnection.accessKey || '' : settings.accessKey || '';
+    if (endpoint && model && !capabilityStore.get(connectionId, endpoint, model)?.contextTokens) {
+      await capabilityStore.discover(connectionId, endpoint, accessKey);
+    }
+    const loop = new AgentLoop({
+      agentId: id,
+      store: getAgentStore(),
+      endpoint,
+      connectionId,
+      capabilityStore,
+      model,
+      projectDir: agent.dir,
+      budgets: resolveBudgets(settings, agent.settings),
+    });
     return loop.contextStatus();
   });
   ipcMain.handle('agents:compact', async (_e, id) => {

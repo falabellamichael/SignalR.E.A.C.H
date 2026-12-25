@@ -267,3 +267,31 @@ test('an observed output-token ceiling is reused by the next loop', async t => {
   assert.deepEqual(requested, [2048, 1024, 1024]);
   assert.equal(settings.connections[0].capabilities[0].maxTokensCeiling, 1024);
 });
+
+test('nested capabilities.context_window and context_length/max_model_len populate contextWindowTokens', () => {
+  const endpoint = 'https://reach.invalid/v1';
+  let settings = connections.normalizeSettings({ connections: [
+    { id: 'reach_hosted', name: 'REACH subscription', endpoint, model: 'nemotron-cascade-3-30b-a3b' },
+  ], activeConnection: 'reach_hosted' }).settings;
+  const capabilityStore = createCapabilityStore({ load: () => settings, save: value => { settings = connections.normalizeSettings(value).settings; } });
+  capabilityStore.recordCatalog('reach_hosted', endpoint, {
+    data: [
+      { id: 'nemotron-cascade-3-30b-a3b', capabilities: { context_window: 524288, outputTokenLimit: true, automaticOutput: true } },
+      { id: 'vllm-model', max_model_len: 262144 },
+      { id: 'openrouter-model', context_length: 131072 },
+    ],
+  });
+  assert.equal(capabilityStore.get('reach_hosted', endpoint, 'nemotron-cascade-3-30b-a3b')?.contextTokens, 524288);
+  assert.equal(capabilityStore.get('reach_hosted', endpoint, 'vllm-model')?.contextTokens, 262144);
+  assert.equal(capabilityStore.get('reach_hosted', endpoint, 'openrouter-model')?.contextTokens, 131072);
+  const loop = new AgentLoop({
+    agentId: 'a',
+    store: { get: () => ({ settings: {}, messages: [{ role: 'user', content: 'hi' }] }) },
+    endpoint,
+    connectionId: 'reach_hosted',
+    capabilityStore,
+    model: 'nemotron-cascade-3-30b-a3b',
+    budgets: { ...resolveBudgets(), contextTrigger: 0 },
+  });
+  assert.equal(loop.contextStatus().contextWindowTokens, 524288);
+});

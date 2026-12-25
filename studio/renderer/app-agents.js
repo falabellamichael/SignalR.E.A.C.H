@@ -44,13 +44,14 @@ function setBackgroundAgentGate(agentId, detail, { clear = false, action = 'Open
 
 async function loadAgentProjectSelect() {
   const revision = projectSelectionRevision;
-  // Options = remembered projects ∪ dirs that already have chats.
+  // Options = saved projects (plus an explicitly active project that was not
+  // just removed). Historical chats must not resurrect removed projects here.
   const projects = await reachApi.getProjects();
   agents = await reachApi.agents.list();
   if (revision !== projectSelectionRevision) return;
   const dirs = new Set(projects.map(p => p.dir));
-  if (currentProject) dirs.add(currentProject.dir);
-  for (const a of agents) if (a.dir) dirs.add(a.dir);
+  const removed = typeof removedProjectDirs !== 'undefined' ? removedProjectDirs : null;
+  if (currentProject && !removed?.has(currentProject.dir)) dirs.add(currentProject.dir);
   const select = $('#agent-project-select');
   const prev = agentProjectDir;
   select.innerHTML = '';

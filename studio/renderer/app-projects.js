@@ -187,6 +187,7 @@ async function refreshStatus() {
 
 // ---------- projects ----------
 const removingProjects = new Set();
+const removedProjectDirs = new Set();
 async function loadProjectList() {
   const ps = await reachApi.getProjects();
   // An open chat/editor can outlive its saved shortcut. Do not resurrect it.
@@ -235,7 +236,12 @@ async function removeRememberedProject(project, button) {
     button.disabled = true;
     const result = await reachApi.removeProject(project.dir);
     if (!result.ok) throw new Error(result.err || 'Could not remove project.');
+    removedProjectDirs.add(project.dir);
+    const prevAgentDir = agentProjectDir;
     await Promise.all([loadProjectList(), loadAgentProjectSelect()]);
+    if (agentProjectDir !== prevAgentDir) await loadAgentTree();
+    window.dispatchEvent(new CustomEvent('reach:projects-changed', { detail: { removedDir: project.dir } }));
+    queueWorkspaceSessionSave();
     if (restoreFocus && $('#page-projects').classList.contains('active')) {
       (projectList.querySelector('.project-open') || $('#btn-open')).focus();
     }
@@ -286,6 +292,7 @@ async function selectProject(p, { openDraft = true } = {}) {
 }
 
 async function rememberProject(dir) {
+  removedProjectDirs.delete(dir);
   const ps = await reachApi.getProjects();
   const name = dir.split(/[\\/]/).pop();
   const existing = ps.find((p) => p.dir === dir);
