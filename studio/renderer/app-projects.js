@@ -187,6 +187,7 @@ async function refreshStatus() {
 
 // ---------- projects ----------
 const removingProjects = new Set();
+const removedProjectDirs = new Set();
 async function loadProjectList() {
   const ps = await reachApi.getProjects();
   // An open chat/editor can outlive its saved shortcut. Do not resurrect it.
@@ -235,30 +236,10 @@ async function removeRememberedProject(project, button) {
     button.disabled = true;
     const result = await reachApi.removeProject(project.dir);
     if (!result.ok) throw new Error(result.err || 'Could not remove project.');
-    if (currentProject?.dir === project.dir) {
-      saveVisibleCommandDraft();
-      currentProject = null;
-      visibleCommandTab = null;
-      window.ReachCurrentProjectDir = '';
-      projectName.textContent = '';
-      projectPath.textContent = '';
-      projectView.classList.add('hidden');
-      noProject.classList.remove('hidden');
-      projectWorkflows.sync();
-    }
-    if (currentAgent?.dir === project.dir) {
-      rememberNewChatDraft();
-      currentAgent = null;
-      syncSelectedTeamRun();
-      agentRunning = false;
-      streamBubble = null;
-      recoveryBubble = null;
-      agentView.classList.add('hidden');
-      noAgent.classList.remove('hidden');
-    }
-    if (agentProjectDir === project.dir) agentProjectDir = null;
+    removedProjectDirs.add(project.dir);
+    const prevAgentDir = agentProjectDir;
     await Promise.all([loadProjectList(), loadAgentProjectSelect()]);
-    await loadAgentTree();
+    if (agentProjectDir !== prevAgentDir) await loadAgentTree();
     window.dispatchEvent(new CustomEvent('reach:projects-changed', { detail: { removedDir: project.dir } }));
     queueWorkspaceSessionSave();
     if (restoreFocus && $('#page-projects').classList.contains('active')) {
@@ -311,6 +292,7 @@ async function selectProject(p, { openDraft = true } = {}) {
 }
 
 async function rememberProject(dir) {
+  removedProjectDirs.delete(dir);
   const ps = await reachApi.getProjects();
   const name = dir.split(/[\\/]/).pop();
   const existing = ps.find((p) => p.dir === dir);
