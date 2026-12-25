@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "signal-reach-public",
   "name": "SignalREACH",
-  "version": "26.12.3",
+  "version": "26.12.4",
   "edition": "public",
   "description": "The REACH control panel for SimpleRAG: account usage and spending, saved-API cost comparisons, a playground, and consolidated connection and model settings.",
   "publisher": {

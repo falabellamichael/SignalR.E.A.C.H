@@ -1,5 +1,13 @@
 # Changelog
 
+## [26.12.4](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.3...v26.12.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** bump ws, body-parser, and qs overrides to patched versions ([#247](https://github.com/falabellamichael/SignalR.E.A.C.H/issues/247)) ([8c7fef1](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/8c7fef1b5c9bd257a8ac4e49013c569aa0802f4c))
+* **reachd:** stop the disconnect watcher before telemetry commits ([#245](https://github.com/falabellamichael/SignalR.E.A.C.H/issues/245)) ([c32dc4c](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/c32dc4cd73b78d43b714822f3192df0678223620))
+
 ## [26.12.3](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.2...v26.12.3) (2026-12-25)
 
 
