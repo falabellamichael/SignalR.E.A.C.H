@@ -147,6 +147,38 @@ class AccountProxyTests(RelayFixture):
         self.assertEqual(self.status('GET', '/v1/account', self.session_headers()), 403)
         self.assertEqual(len(self.state.analytics.logs()), 1)
 
+    def test_client_eof_after_response_read_is_not_a_cancellation(self):
+        import select as real_select
+        from reachd import account_proxy
+        client, peer = socket.socketpair()
+        upstream, upstream_peer = socket.socketpair()
+        stopped, disconnected = threading.Event(), threading.Event()
+        polled = threading.Event()
+        real_select_fn = account_proxy.select.select
+
+        def select_then_eof(read, write, except_, timeout):
+            readable = real_select_fn(read, write, except_, timeout)
+            if readable and not polled.is_set():
+                # The client read its response and closed while the watcher
+                # was blocked here; stop the proxy and report the EOF.
+                polled.set()
+                stopped.set()
+                peer.close()
+                return [client], [], []
+            return readable
+
+        account_proxy.select.select = select_then_eof
+        try:
+            watcher = threading.Thread(target=account_proxy._watch_chat_disconnect,
+                args=(client, upstream, stopped, disconnected), daemon=True)
+            watcher.start()
+            watcher.join(2.0)
+            self.assertFalse(disconnected.is_set())
+        finally:
+            account_proxy.select.select = real_select_fn
+            for sock in (client, peer, upstream, upstream_peer):
+                sock.close()
+
     def test_usage_summary_paths_forward_the_customer_credential_and_period(self):
         for path in ('/v1/usage?from=10&to=20', '/api/v1/usage?from=10&to=20'):
             headers = {**TUNNEL, 'Authorization': 'Bearer rch_key_' + 'b' * 64}

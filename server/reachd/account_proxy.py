@@ -84,21 +84,30 @@ def _error(h, status, code, message):
 
 
 def _watch_chat_disconnect(client, upstream, stopped, disconnected):
-    """Cancel a buffered model request even while its headers/body are pending.
+    """Cancel a buffered model request only while the upstream answer is pending.
 
     The incoming body is already consumed. Peeking must not eat a subsequent
     keep-alive request. Shutdown interrupts the other thread's blocking HTTP
     read and makes the account gateway cancel its provider fetch immediately.
+    Once the relay has the response (`stopped`), a pending EOF is the client
+    closing its socket after reading the completion, not a cancellation, so it
+    must neither be reported as 499 nor close the upstream.
     """
     while not stopped.is_set():
         try:
             readable, _, _ = select.select([client], [], [], 0.05)
             if not readable:
                 continue
+            if stopped.is_set():
+                return
             if client.recv(1, socket.MSG_PEEK):
                 stopped.wait(0.05)
                 continue
+            if stopped.is_set():
+                return
         except (OSError, ValueError):
+            if stopped.is_set():
+                return
             pass
         disconnected.set()
         try:
@@ -250,11 +259,13 @@ def try_account_proxy(h):
         else:
             _error(h, 503, "accounts_unavailable", "The REACH account service is unavailable. Try again shortly.")
     finally:
-        if telemetry:
-            telemetry.finish(client_disconnected.is_set())
+        # The response has been consumed or abandoned; stop the watcher before
+        # committing telemetry so a later client EOF cannot turn it into 499.
         watch_stopped.set()
         if disconnect_watch is not None:
             disconnect_watch.join(timeout=0.2)
+        if telemetry:
+            telemetry.finish(client_disconnected.is_set())
         if connection is not None:
             connection.close()
         try:
