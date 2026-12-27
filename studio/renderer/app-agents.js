@@ -215,6 +215,7 @@ async function loadAgentTree() {
 }
 
 function rememberNewChatDraft() {
+  rememberChatScroll();
   if (currentAgent) newChatDrafts.set(currentAgent.id, {
     text: composerInput.value, attachments: [...composerAttachments],
   });
@@ -240,8 +241,6 @@ async function selectAgent(a, { preserveEditors = false } = {}) {
     if (revision !== projectSelectionRevision) return;
   }
   setBackgroundAgentGate(selected.id, '', { clear: true });
-  streamBubble = null;
-  recoveryBubble = null;
   if (!preserveEditors) resetEditors();
 
   if (selected.dir && !await selectProject({
@@ -277,8 +276,8 @@ async function selectAgent(a, { preserveEditors = false } = {}) {
   refreshContextStatus();
   renderTodos();
   renderPendingEdits();
-  followChatTail(true);
   window.ReachWorkspace?.sync();
+  restoreChatScroll();
   await refreshFileTree();
   await loadAgentTree();
   queueWorkspaceSessionSave();
@@ -317,6 +316,7 @@ function updateStatusPill(status, reason) {
 }
 
 let lastContextStatusSnapshot = null;
+let contextStatusRevision = 0;
 const REACH_REALTIME_BPE_PATTERN = /'[a-zA-Z]+|[ \t]?[A-Za-z]+|[ \t]?[0-9]{1,3}|[ \t]?[^\sA-Za-z0-9]+|\s+/g;
 
 function countRealtimeComposerTokens(value) {
@@ -340,6 +340,7 @@ function countRealtimeComposerTokens(value) {
 
 function renderContextStatus(context = lastContextStatusSnapshot) {
   if (!context) return;
+  if (context !== lastContextStatusSnapshot) contextStatusRevision++;
   lastContextStatusSnapshot = context;
   const draftTokens = agentRunning
     ? 0
@@ -349,13 +350,14 @@ function renderContextStatus(context = lastContextStatusSnapshot) {
         : 0);
   const baseUsed = Math.max(0, Math.round(Number(context.usedTokens ?? context.estimatedTokens) || 0));
   const usedTokens = baseUsed + draftTokens;
-  const fallbackWindow = context.trigger > 0 ? Math.max(4096, Math.round(context.trigger / 3)) : 64000;
-  const contextWindowTokens = Math.max(usedTokens || 1, Math.round(Number(context.contextWindowTokens) || fallbackWindow));
-  const remainingTokens = Math.max(0, contextWindowTokens - usedTokens);
-  const remainingRatio = Math.max(0, Math.min(1, remainingTokens / contextWindowTokens));
+  const limit = context.contextWindowTokens || context.maxInputTokens;
+  const remainingTokens = limit ? Math.max(0, limit - usedTokens) : null;
   const last = context.lastCompression;
   const total = document.createElement('span');
-  total.textContent = `Context: ${usedTokens.toLocaleString()} tokens · ${remainingTokens.toLocaleString()} left`;
+  const label = !context.contextWindowTokens && context.maxInputTokens ? 'Input' : 'Context';
+  total.textContent = limit
+    ? `${label}: ~${usedTokens.toLocaleString()} / ${limit.toLocaleString()} tokens · ${remainingTokens.toLocaleString()} left`
+    : `Context: ~${usedTokens.toLocaleString()} tokens · window unknown`;
   const extra = document.createElement('span');
   extra.className = 'context-extra';
   extra.textContent = ` · Auto ${context.automatic ? 'on' : 'off'}`
@@ -364,18 +366,30 @@ function renderContextStatus(context = lastContextStatusSnapshot) {
   if (!contextEl) return;
   const barEl = contextEl.closest?.('.context-bar');
   if (barEl) {
-    barEl.style.setProperty('--context-remaining-ratio', remainingRatio.toFixed(6));
-    barEl.dataset.active = 'true';
+    barEl.style.setProperty('--context-remaining-ratio', limit ? (remainingTokens / limit).toFixed(6) : '0');
+    barEl.dataset.active = String(!!limit);
   }
   contextEl.replaceChildren(total, extra);
-  contextEl.title = `${total.textContent}${extra.textContent}
-Live token budget (${remainingTokens.toLocaleString()} of ${contextWindowTokens.toLocaleString()} tokens remaining).`;
+  contextEl.title = [
+    context.model, total.textContent + extra.textContent,
+    !context.contextWindowTokens && 'The provider has not reported a context window for this model.',
+    context.maxInputTokens && `Input limit: ${context.maxInputTokens.toLocaleString()} tokens`,
+    'Usage is estimated. Automatic compression and output limits are separate.',
+  ].filter(Boolean).join('\n');
 }
 async function refreshContextStatus() {
   const id = currentAgent?.id;
   if (!id) return;
-  const context = await reachApi.agents.context(id);
-  if (currentAgent?.id === id) renderContextStatus(context);
+  const revision = ++contextStatusRevision;
+  lastContextStatusSnapshot = null;
+  const el = $('#agent-context');
+  el.textContent = 'Checking context…';
+  el.title = '';
+  el.closest('.context-bar')?.style.setProperty('--context-remaining-ratio', '0');
+  const context = await reachApi.agents.context(id).catch(() => null);
+  if (currentAgent?.id !== id || revision !== contextStatusRevision) return;
+  if (context) renderContextStatus(context);
+  else el.textContent = 'Context unavailable';
 }
 $('#btn-agent-compact').onclick = async () => {
   if (!currentAgent || agentRunning) return;
@@ -398,20 +412,50 @@ $('#btn-agent-continue').onclick = async () => {
 };
 
 // ---------- chat rendering ----------
+// Only restore a reading position once, when the conversation becomes visible.
+// A hidden page reports zero for all scroll measurements.
+const chatReadingOffsets = new Map();
+function rememberChatScroll() {
+  if (!currentAgent || !chatScroll.clientHeight || chatLog.hidden || !chatLog.childElementCount) return;
+  if (isTeamsChatNewestFirst() || activeTeamRun) return;
+  if (shouldFollowChat()) chatReadingOffsets.delete(currentAgent.id);
+  else chatReadingOffsets.set(currentAgent.id, chatScroll.scrollTop);
+}
+function restoreChatScroll() {
+  chatWheelUpUntil = 0;
+  if (!currentAgent || !chatScroll.clientHeight || chatLog.hidden) return;
+  const top = chatReadingOffsets.get(currentAgent.id);
+  chatReadingOffsets.delete(currentAgent.id);
+  if (!chatLog.childElementCount && !activeTeamRun) return;
+  if (top === undefined || isTeamsChatNewestFirst() || activeTeamRun) followChatTail(true);
+  else chatScroll.scrollTop = top;
+}
+
 // Capture this BEFORE changing content. Streaming must follow a reader at the
 // newest edge, but never drag someone away from a message or edit they are reading.
 function chatNewestScrollTop() {
   const top = chatLog.getBoundingClientRect().top - chatScroll.getBoundingClientRect().top
     - chatScroll.clientTop + chatScroll.scrollTop;
-  // The existing Teams rail can float over the viewport when returning to
-  // the newest response. Leave room for it without moving the workstation.
-  const rail = teamDeckSlot.querySelector('.team-deck-nav');
-  const covered = rail?.getClientRects().length ? rail.offsetHeight : 0;
+  // Returning to the newest reply expands the floating Teams rail. Its
+  // anchor reserves the full height even while the rail is folded.
+  const covered = teamDeckSlot.querySelector('.team-nav-anchor')?.offsetHeight || 0;
   return Math.max(0, Math.min(top - covered, chatScroll.scrollHeight - chatScroll.clientHeight));
 }
+// Chromium can animate wheel input after the next chunk arrives. Give the
+// wheel time to move away from the bottom before resuming position checks.
+let chatWheelUpUntil = 0;
+chatScroll.addEventListener('wheel', event => {
+  if (event.ctrlKey || event.shiftKey || !event.deltaY || event.target.closest('.activity-steps, .team-deck')) return;
+  chatWheelUpUntil = event.deltaY < 0 && chatScroll.scrollTop > 0 ? performance.now() + 150 : 0;
+}, { passive: true });
+
+// At fractional zoom the rounded heights can differ from scrollTop by
+// almost two CSS pixels. Larger wheel or trackpad movements leave the tail.
+const chatScrollTolerance = 2;
 function shouldFollowChat() {
   if (isTeamsChatNewestFirst()) return Math.abs(chatScroll.scrollTop - chatNewestScrollTop()) <= 24;
-  return chatScroll.scrollHeight - chatScroll.clientHeight - chatScroll.scrollTop <= 24;
+  return performance.now() >= chatWheelUpUntil
+    && chatScroll.scrollHeight - chatScroll.clientHeight - chatScroll.scrollTop <= chatScrollTolerance;
 }
 function captureChatReadingPosition(follow) {
   if (follow || !isTeamsChatNewestFirst()) return null;
@@ -424,9 +468,12 @@ function captureChatReadingPosition(follow) {
 }
 let chatReadingScrollRemainder = 0;
 function followChatTail(follow, readingPosition = null) {
+  if (!follow && !readingPosition) return;
+  if (!chatScroll.clientHeight || chatLog.hidden) return;
   if (follow) {
     chatReadingScrollRemainder = 0;
-    chatScroll.scrollTop = isTeamsChatNewestFirst() ? chatNewestScrollTop() : chatScroll.scrollHeight;
+    const target = isTeamsChatNewestFirst() ? chatNewestScrollTop() : chatScroll.scrollHeight - chatScroll.clientHeight;
+    if (Math.abs(chatScroll.scrollTop - target) > chatScrollTolerance) chatScroll.scrollTop = target;
   }
   else if (readingPosition?.anchor.isConnected) {
     const delta = readingPosition.anchor.getBoundingClientRect().top

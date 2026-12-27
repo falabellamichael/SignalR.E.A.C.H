@@ -11,7 +11,8 @@ function budgetPolicy({ maxTokens, purpose, budgets, round = 1, contextChars = 0
       'Use the available budget for useful substance and verification. Fit the complete response inside it; do not pad text merely to consume tokens. Put the result first, then the most useful evidence.');
   } else lines.push('No application output cap is set. The provider chooses its own limit; do not assume unlimited output. Reserve space for a complete visible response.');
   if (purpose !== 'summary') {
-    if (budgets.ultraPro) lines.push('Ultra_Pro is on: keep working until the task is finished. Return at most ONE action per request and one short sentence. '
+    if (budgets.ultraPro) lines.push('Ultra_Pro is on: keep working until the task is finished. Return at most ONE action per request. '
+      + 'Keep tool progress updates to one short sentence. Give the final answer in the detail the user requested. '
       + (maxTokens > 0 ? 'Limit new source text to 1200 characters per request. For a larger new file, write a small working scaffold first, then extend it with edit_patch over later rounds. Never generate an entire large game or source file in a single action. '
         : 'Use complete, reviewable actions. Split work into further requests when needed to fit the model context, without asking the user to continue. ')
       + 'Preserve verified progress. Ask for user input only when it is required.');

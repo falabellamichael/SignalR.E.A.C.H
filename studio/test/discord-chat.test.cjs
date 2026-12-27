@@ -54,6 +54,39 @@ test('Discord polling waits for the provider retry delay without repeatedly chec
   assert.equal(settings.plugins.discord.accessToken, 'fixture-customer');
 });
 
+test('Discord stop during model discovery cancels only the pending request', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reach-discord-stop-'));
+  const store = new AgentStore(path.join(profile, 'agents.json')), sent = [], jobs = [];
+  const job = (id, text) => ({ id, text, channel: '423456789012', userId: '223456789012' });
+  const settings = { plugins: { discord: { enabled: true, chatEnabled: true, accessToken: 'fixture-customer', clientId: 'fixture-client' } } };
+  let resume, stopped = false;
+  const discovery = new Promise(resolve => { resume = resolve; });
+  let starting = false;
+  const runtime = createDiscordChat({ profile, getSettings: () => settings, getStore: () => store,
+    clients: { discord: { clientId: 'fixture-client', brokerOrigin: 'https://fixture.example' } }, token: async () => 'fixture-customer',
+    getLoop: async () => {
+      starting = true;
+      await discovery;
+      return { running: false, async sendUserMessage(text) { sent.push(text); } };
+    },
+    stopLoop: () => { stopped = true; },
+    request: async (_id, _registration, action, body, options) => {
+      if (action !== 'chat-poll') return { accepted: true, sent: true };
+      if (!jobs.length) await delay(20, undefined, { signal: options.signal });
+      return { userId: '223456789012', gateway: 'online', job: jobs.shift() };
+    } });
+  t.after(() => { runtime.destroy(); resume(); fs.rmSync(profile, { recursive: true, force: true }); });
+  jobs.push(job('523456789012', 'Cancel this'));
+  runtime.synchronize();
+  await until(() => starting);
+  jobs.push(job('623456789012', '!stop'));
+  await until(() => stopped);
+  jobs.push(job('723456789012', 'New request'));
+  resume();
+  await until(() => sent.includes('New request'));
+  assert.deepEqual(sent, ['New request']);
+});
+
 test('Discord channels keep separate Studio histories and changing the read default leaves chat running', async t => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'reach-discord-channels-')), jobs = [], replies = [], store = new AgentStore(path.join(profile, 'agents.json'));
   let closes = 0;

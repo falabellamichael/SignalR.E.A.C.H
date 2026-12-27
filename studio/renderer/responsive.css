@@ -30,7 +30,6 @@ main, .account-menu-panel { container-type: inline-size; container-name: page; }
 .browser-welcome { height: 100%; overflow: auto; }
 
 @container drawer (max-width: 560px) {
-  .browser-actions { flex-wrap: wrap; overflow: visible; }
   .browser-actions > button { min-height: 32px; }
 }
 @container drawer (max-width: 380px) {

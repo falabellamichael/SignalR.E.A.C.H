@@ -15,8 +15,9 @@ const protocol = 'AGENT RUN CONTROL (required; ordinary prose never ends the tas
   + 'Do not emit completion together with tools, edits, or a question. Do not use these blocks as examples in your answer.';
 
 const actionResponseReminder = 'Return exactly one JSON object with status, message, actions and options; no prose outside the object. '
-  + 'If work remains, use status "actions" with actual tool calls. If the requested answer is ready and no work, plan items or reviews remain, '
-  + 'use {"status":"complete","message":"The full delivered answer","actions":[],"options":[]}. '
+  + 'Answer the latest user request. Earlier answers are context. If work remains, use status "actions" with actual tool calls. '
+  + 'When finished, use status "complete" with the answer itself in message and empty arrays for actions and options. '
+  + 'Give the requested details or list items directly. Do not just announce completion. '
   + 'Use status "question" only for necessary user input, or "blocked" for a concrete external blocker. '
   + 'Do not invent completion, tool results or project facts.';
 
@@ -101,6 +102,20 @@ function decide(run, input) {
       return { action: 'continue', rejectedCompletion: true, reason,
         state: { ...state, inspectionRetry: true, status: 'running', reason },
         instruction: input.inspection.instruction };
+    }
+    // Older chats can teach the model to repeat the former example or a
+    // response to the compliance check. Match only whole replies.
+    const answer = String(input.answer ?? input.control.summary).trim();
+    const echo = /^the full delivered answer[.!]?$/i.test(answer)
+      || /^the requested answer is ready:[\s\S]*no corrections or remaining authorized work are needed[.!]?$/i.test(answer);
+    if (!input.native && echo && !input.request?.toLowerCase().includes(answer.toLowerCase())) {
+      const reason = 'The model repeated completion instructions instead of answering the request.';
+      if (state.answerRetry || input.rounds >= input.roundLimit) {
+        return { ...end('paused', reason, 'pause'), rejectedCompletion: true };
+      }
+      return { action: 'continue', rejectedCompletion: true, reason,
+        state: { ...state, answerRetry: true, status: 'running', reason },
+        instruction: 'Write the actual answer in message. Include the requested details instead of describing task status.' };
     }
     return end('completed', input.control.summary, 'complete');
   }

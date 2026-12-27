@@ -755,6 +755,7 @@ $('#btn-save-settings').onclick = async () => {
   // (draft ids are replaced by real ones for new rows).
   await loadSettings();
   refreshStatus();
+  refreshContextStatus();
   // The status bar reads the same settings; repaint its chips so a switch or
   // model change saved here shows up immediately instead of lagging behind.
   window.ReachWorkspaceShell?.refreshEndpointChip();

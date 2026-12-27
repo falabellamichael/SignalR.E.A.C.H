@@ -78,6 +78,7 @@ $('#btn-show-files').onclick = () => selectDrawerPanel('files');
 $('#btn-show-browser').onclick = () => selectDrawerPanel('browser');
 
 function renderBrowser(state) {
+  const activeChanged = state.active !== browserState.active;
   browserState = state;
   $('#browser-elements').setAttribute('aria-pressed', String(state.elementsEnabled === true));
   const host = $('#browser-tabs');
@@ -105,6 +106,8 @@ function renderBrowser(state) {
     select.setAttribute('aria-selected', String(tab.id === state.active));
     close.setAttribute('aria-label', 'Close ' + tab.title);
   }
+  // Keep manual scrolling intact when a page reports loading or title changes.
+  if (activeChanged) host.querySelector('.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest', container: 'nearest' });
   const tab = state.tabs.find(t => t.id === state.active);
   if (document.activeElement !== $('#browser-address')) $('#browser-address').value = tab?.url || '';
   $('#browser-back').disabled = !tab?.canBack;
@@ -130,15 +133,19 @@ function renderBrowserBookmarks() {
   const active = browserState.tabs.find(t => t.id === browserState.active);
   $('#browser-bookmark').textContent = browserBookmarks.some(b => b.url === active?.url) ? '★ Bookmarked' : '☆ Bookmark';
 }
-$('.browser-actions').addEventListener('wheel', event => {
+function scrollBrowserRow(event) {
   const row = event.currentTarget;
-  if (event.ctrlKey || row.scrollWidth <= row.clientWidth) return;
+  if (event.ctrlKey || event.metaKey || row.scrollWidth <= row.clientWidth) return;
   const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
   if (!delta) return;
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? row.clientWidth : 1;
-  event.preventDefault();
+  const before = row.scrollLeft;
   row.scrollLeft += delta * unit;
-}, { passive: false });
+  if (row.scrollLeft !== before) event.preventDefault();
+}
+for (const row of [$('#browser-tabs'), $('.browser-actions')]) {
+  row.addEventListener('wheel', scrollBrowserRow, { passive: false });
+}
 $('#browser-navigation').onsubmit = e => { e.preventDefault(); browserCommand('navigate', { url: $('#browser-address').value }); $('#browser-address').blur(); };
 $('#browser-new').onclick = async () => { await browserCommand('new'); $('#browser-address').focus(); $('#browser-address').select(); };
 $('#browser-back').onclick = () => browserCommand('back');

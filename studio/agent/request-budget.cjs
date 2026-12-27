@@ -1,15 +1,20 @@
 'use strict';
 
+const { contextTokens, countRealtimeTokens } = require('./context.cjs');
+const { modelInputLimits } = require('./provider-capabilities.cjs');
+
 // Measure the actual normalized wire envelope, including JSON escaping. The
 // byte allowance is a gateway fact, separate from a model's token window.
 const bytes = value => Buffer.byteLength(JSON.stringify(value), 'utf8');
 function measureRequest(body) {
   const messagesBytes = bytes(body.messages || []);
-  const toolBytes = body.tools ? bytes(body.tools) : 0;
-  const formatBytes = body.response_format ? bytes(body.response_format) : 0;
-  // Without a provider tokenizer UTF-8 bytes are a deliberately conservative
-  // estimate, not a claim about the provider's exact token count.
-  return { messagesBytes, requestFieldsBytes: bytes({ messages: body.messages, tools: body.tools, response_format: body.response_format }), requestBytes: bytes(body), inputTokens: messagesBytes + toolBytes + formatBytes,
+  // Use the conversation estimator for text. The UI's image placeholder
+  // cannot measure a binary attachment, so keep its conservative byte bound.
+  const messages = body.messages || [];
+  const messageTokens = messages.some(m => Array.isArray(m.content)) ? messagesBytes : contextTokens(messages);
+  const inputTokens = messageTokens + (body.tools ? countRealtimeTokens(JSON.stringify(body.tools)) : 0)
+    + (body.response_format ? countRealtimeTokens(JSON.stringify(body.response_format)) : 0);
+  return { messagesBytes, requestFieldsBytes: bytes({ messages, tools: body.tools, response_format: body.response_format }), requestBytes: bytes(body), inputTokens,
     outputTokens: Math.max(0, body.max_tokens || 0) };
 }
 function inputLimitFromError(text, status) {
@@ -20,8 +25,7 @@ function inputLimitFromError(text, status) {
   const field = key => detail[key] ?? value[key];
   const positive = key => Number.isSafeInteger(field(key)) && field(key) > 0 ? field(key) : undefined;
   const maxInputBytes = positive('max_input_bytes');
-  const maxInputTokens = positive('max_input_tokens');
-  const contextTokens = positive('context_window') || positive('context_length');
+  const { maxInputTokens, contextTokens } = modelInputLimits({ ...value, ...detail });
   const overflow = maxInputBytes || maxInputTokens || contextTokens
     || /context[_ ](length[_ ]exceeded|window|limit)|maximum context|too many (input )?tokens|input.*(too long|token limit|exceeds.*(?:text size|input|context).*limit)|(?:text size|input size).*limit/i.test(String(text));
   if (!overflow) return null;
@@ -31,6 +35,7 @@ function inputLimitFromError(text, status) {
     ...(maxInputTokens ? { maxInputTokens } : {}), ...(contextTokens ? { contextTokens } : {}) };
 }
 function budgetUsage(body, limits = {}) {
+  if (!limits.maxInputTokens && !limits.contextTokens && !limits.maxInputBytes && !limits.inputByteLimits?.length) return [];
   const measured = measureRequest(body);
   const checks = [];
   const byteLimits = limits.inputByteLimits || [{ limit: limits.maxInputBytes, scope: limits.inputLimitScope }];

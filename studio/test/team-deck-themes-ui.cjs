@@ -57,6 +57,11 @@ app.whenReady().then(async()=>{
     })()`);
     const label=theme.id+' tint '+tint;
     assert.equal(actual.theme,theme.id,label);
+    const option=await run(`(() => {
+     const style=getComputedStyle(document.querySelector('#theme-select option:not(:checked)'));
+     return [style.color,style.backgroundColor];
+    })()`);
+    assert.deepEqual(option,[rgb(expected.vars.text),rgb(expected.vars.bg)],label+' theme menu colors');
     assert.equal(actual.normal,rgb(expected.vars.card),label+' card');
     assert.equal(actual.selected,rgb(expected.vars.hover),label+' selection');
     assert.equal(actual.text,rgb(expected.vars.text),label+' text');
