@@ -239,7 +239,8 @@ module.exports = async function browserSmoke(win, browser, outputDir) {
             const bounds = button.getBoundingClientRect(), chromeBounds = chrome.getBoundingClientRect();
             const drawerBounds = drawer.getBoundingClientRect(), viewportBounds = document.querySelector('#browser-viewport').getBoundingClientRect();
             const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
-            if (bounds.width < 20 || bounds.height < (compact ? 32 : 20) || bounds.left < Math.max(chromeBounds.left, drawerBounds.left) - 2 || bounds.right > Math.min(chromeBounds.right, drawerBounds.right) + 2
+            // At fractional display scales Chromium can report a 32px button as 31.994px.
+            if (Math.round(bounds.width) < 20 || Math.round(bounds.height) < (compact ? 32 : 20) || bounds.left < Math.max(chromeBounds.left, drawerBounds.left) - 2 || bounds.right > Math.min(chromeBounds.right, drawerBounds.right) + 2
               || bounds.top < chromeBounds.top - 2 || bounds.bottom > Math.min(chromeBounds.bottom, viewportBounds.top) + 2 || !hit || !button.contains(hit)) {
               throw new Error('Browser action is clipped or unreachable: ' + JSON.stringify({ id: button.id, width, compact, bounds: bounds.toJSON(), chrome: chromeBounds.toJSON(), drawer: drawerBounds.toJSON(), viewport: viewportBounds.toJSON() }));
             }
