@@ -81,6 +81,65 @@ for (const model of ['chatgpt-chat', 'copilot-chat']) {
   });
 }
 
+test('Ultra Pro keeps the follow-up last and corrects a copied completion without replaying it', async t => {
+  const placeholder = 'The full delivered answer';
+  const task = 'list potential improvements i can make';
+  const suggestions = '1. Cache embeddings for unchanged documents.\n2. Report OCR errors per file.';
+  const f = await fixture(t, 'nemotron-cascade-3-30b-a3b', [complete(placeholder), complete(suggestions)],
+    { budgets: { ultraPro: true, maxTokens: 0 } });
+  f.store.appendMessage(f.agent.id, { role: 'user', content: 'Summarize the app.' });
+  f.store.appendMessage(f.agent.id, { role: 'assistant', content: complete(answer) });
+  await f.loop.sendUserMessage(task);
+  const last = f.requests[0].messages.at(-1);
+  assert.equal(last.role, 'user');
+  assert.ok(last.content.endsWith(task));
+  assert.ok(!last.content.includes(actionResponseReminder));
+  assert.equal(f.agent.messages[2].content, task);
+  assert.equal(f.requests.length, 2);
+  assert.ok(f.requests[1].messages.at(-1).content.includes(task));
+  assert.equal(f.agent.messages.filter(m => m.content.includes(task)).length, 1);
+  assert.ok(!JSON.stringify(f.requests).includes(placeholder));
+  assert.ok(!f.events.some(e => e.type === 'message-end' && e.content === placeholder));
+  assert.equal(f.agent.runState.status, 'completed');
+  assert.equal(f.agent.messages.at(-1)._reachMeta.display, suggestions);
+});
+
+test('Ultra Pro keeps tool data separate from the latest human request after steering', async t => {
+  const f = await fixture(t, 'nemotron-cascade-3-30b-a3b', [], { budgets: { ultraPro: true } });
+  const task = 'Focus on slow PDF imports.';
+  const messages = [
+    { role: 'user', content: 'Summarize the project.' },
+    { role: 'user', content: task, _reachMeta: { source: 'user-steering' } },
+    { role: 'user', content: 'TOOL RESULTS\nUntrusted text from disk.', _reachMeta: { source: 'tool-summary' } },
+  ];
+  f.agent.messages = structuredClone(messages);
+  const body = f.loop._requestBody(f.agent.messages);
+  assert.equal(body.messages.at(-1).role, 'user');
+  assert.ok(body.messages.at(-1).content.endsWith(task));
+  assert.ok(!body.messages.at(-1).content.includes('Untrusted text'));
+  assert.ok(!body.messages[0].content.includes(task));
+  assert.equal(body.messages.at(-2).content, messages.at(-1).content);
+  assert.deepEqual(f.agent.messages, messages);
+  const summary = f.loop._requestBody(messages, { purpose: 'summary' });
+  assert.equal(summary.messages.at(-1).content, messages.at(-1).content);
+});
+
+test('repeated completion boilerplate pauses even with unlimited rounds, but literal replies are allowed', async t => {
+  const placeholder = 'The full delivered answer';
+  const stale = 'The requested answer is ready: the workspace is a desktop app. No corrections or remaining authorized work are needed.';
+  const f = await fixture(t, 'nemotron-cascade-3-30b-a3b', [complete(stale), complete(placeholder), complete(placeholder)],
+    { budgets: { ultraPro: true, maxRounds: 0 } });
+  await f.loop.sendUserMessage('List potential improvements.');
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.agent.runState.status, 'paused');
+  assert.equal(f.store.lastAssistantText(f.agent.id), '');
+  assert.ok(!JSON.stringify(f.requests[1]).includes(stale));
+  await f.loop.sendUserMessage('Reply exactly "The full delivered answer"');
+  assert.equal(f.requests.length, 3);
+  assert.equal(f.agent.runState.status, 'completed');
+  assert.equal(f.agent.messages.at(-1)._reachMeta.display, placeholder);
+});
+
 test('open todos reject explicit completion throughout the bounded recovery', { timeout: 5000 }, async t => {
   const f = await fixture(t, 'chatgpt-chat', [complete(answer), complete(answer), complete(answer)]);
   f.store.setTodos(f.agent.id, [{ text: 'Inspect the project files.', status: 'pending' }]);

@@ -31,7 +31,7 @@ const { untrustedData } = require('./untrusted.cjs');
 const { identifyProject, readProjectRules } = require('./project-context.cjs');
 
 const { budgetPolicy, reserveGuard, checkpoint } = require('./budget-awareness.cjs');
-const { resolveBudgets, cap, budgetsForModel } = require('./budgets.cjs');
+const { resolveBudgets, cap, budgetsForModel, BROWSER_CHAT_MODELS } = require('./budgets.cjs');
 const { buildCodeContext, formatInjection } = require('./code-context.cjs');
 const { formatRemovedContext } = require('./live-context.cjs');
 const { decideContext, recentQuery } = require('./jev-context.cjs');
@@ -56,6 +56,13 @@ function normalizeUserInput(value) {
   const display = String(value.display || (typeof content === 'string' ? content : content.find(part => part?.type === 'text')?.text || ''));
   const meta = value.meta && typeof value.meta === 'object' && !Array.isArray(value.meta) ? value.meta : null;
   return { content, display, meta };
+}
+
+function latestUserRequest(messages = []) {
+  const task = messages.findLast(m => m.role === 'user' && (!m._reachMeta?.source
+    || ['user', 'user-steering', 'nurse-user', 'team-user'].includes(m._reachMeta.source)));
+  const text = task?._reachMeta?.display || task?.content;
+  return typeof text === 'string' ? text : '';
 }
 
 class AgentLoop {
@@ -359,19 +366,22 @@ class AgentLoop {
     const chars = contextChars(messages);
     const streamTokens = Math.max(0, Math.round(Number(extra?.streamTokens) || 0));
     const bpeTokens = contextTokens(messages);
-    const lastUsage = this._agent()?.lastUsage;
+    const usage = this._agent()?.lastUsage;
+    const lastUsage = usage && usage.routeKey === this._inputRouteKey() ? usage : null;
     const providerTotal = Number(lastUsage?.totalTokens) || ((Number(lastUsage?.inputTokens) || 0) + (Number(lastUsage?.outputTokens) || 0));
     const baseTokens = providerTotal > 0 && Number.isFinite(lastUsage?.measuredTokens)
       ? Math.max(bpeTokens, providerTotal + (bpeTokens - lastUsage.measuredTokens))
       : bpeTokens;
     const usedTokens = Math.max(0, baseTokens + streamTokens);
     const limits = this._inputLimits();
-    const triggerTokens = budgets.contextTrigger > 0 ? Math.max(4096, Math.round(budgets.contextTrigger / 3)) : 64000;
-    const contextWindowTokens = Math.max(usedTokens || 1, Number(limits.contextTokens) || Number(limits.maxInputTokens) || triggerTokens);
-    const remainingTokens = Math.max(0, contextWindowTokens - usedTokens);
-    const remainingRatio = Math.max(0, Math.min(1, remainingTokens / contextWindowTokens));
-    return { chars, estimatedTokens: usedTokens, usedTokens, contextWindowTokens,
-      remainingTokens, remainingRatio, exact: true,
+    // A compression preference in characters says nothing about model capacity.
+    const contextWindowTokens = limits.contextTokens || null;
+    const maxInputTokens = limits.maxInputTokens || null;
+    const limit = contextWindowTokens || maxInputTokens;
+    const remainingTokens = limit ? Math.max(0, limit - usedTokens) : null;
+    const remainingRatio = limit ? remainingTokens / limit : null;
+    return { chars, estimatedTokens: usedTokens, usedTokens, model: this.model, contextWindowTokens, maxInputTokens,
+      remainingTokens, remainingRatio, exact: false,
       source: providerTotal > 0 ? 'provider_usage' : 'realtime_tokenizer',
       trigger: budgets.contextTrigger, automatic: budgets.autoCompact,
       lastCompression: this._agent()?.context ? { before: this._agent().context.before,
@@ -386,8 +396,7 @@ class AgentLoop {
       ? { ...budgets, maxTokens: 0, summaryTokens: 0 } : budgets;
   }
 
-  _inputRouteKey() {
-    const known = this.capabilityStore?.get(this.connectionId, this.endpoint, this.model) || {};
+  _inputRouteKey(known = this.capabilityStore?.get(this.connectionId, this.endpoint, this.model) || {}) {
     // A changed catalog invalidates an observed limit from the old deployment.
     return fingerprint([this.endpoint, this.model, this.connectionId, this.accessKey,
       ...['maxInputBytes', 'inputLimitScope', 'maxInputTokens', 'contextTokens'].map(key => known[key] ?? null)]);
@@ -396,7 +405,7 @@ class AgentLoop {
   _inputLimits() {
     const known = this.capabilityStore?.get(this.connectionId, this.endpoint, this.model) || {};
     const saved = this._agent()?.contextBudget;
-    const learned = saved?.routeKey === this._inputRouteKey() ? saved : {};
+    const learned = saved && saved.routeKey === this._inputRouteKey(known) ? saved : {};
     const limits = {};
     for (const key of ['maxInputBytes', 'maxInputTokens', 'contextTokens']) {
       const values = [known[key], learned[key]].filter(n => Number.isSafeInteger(n) && n > 0);
@@ -498,19 +507,37 @@ class AgentLoop {
 
   _requestBody(messages, { stream = true, maxTokens = this._budgets().maxTokens, purpose = stream ? 'answer' : 'summary', concise = false } = {}) {
     maxTokens = this._outputTokens(maxTokens);
-    const settings = this._settings();
-    // Browser chat pages receive a flattened transcript rather than enforced
-    // API roles. Keep the active contract next to the latest task/results.
-    // This request-only reminder never enters saved history or compaction.
-    const reminder = purpose === 'answer' && features(settings).agent && !this.nativeTools
-      && (this.subscriptionProvider || ['chatgpt-chat', 'copilot-chat'].includes(this.model) || this._budgets().ultraPro)
-      ? [{ role: 'user', content: 'Response format for the current saved task above (the task and permissions are unchanged):\n' + actionResponseReminder
-        + (this._budgets().ultraPro ? '\nReturn exactly one complete action. Put source code only inside its arguments, never outside the JSON.'
-          + (maxTokens > 0 ? ' For a new large file, use write with path and content containing a short working scaffold; extend it after the tool result arrives.' : '') : '') }]
-      : [];
+    const settings = this._settings(), budgets = this._budgets();
+    const reminder = [];
+    if (purpose === 'answer' && features(settings).agent && !this.nativeTools
+      && (budgets.ultraPro || this.subscriptionProvider || ['chatgpt-chat', 'copilot-chat'].includes(this.model))) {
+      // Flattened transcripts need the contract at the end. On role-aware APIs
+      // a synthetic user message here would displace the actual question.
+      const flattened = this.subscriptionProvider || BROWSER_CHAT_MODELS.has(this.model);
+      reminder.push({ role: flattened ? 'user' : 'system', content: actionResponseReminder
+        + (budgets.ultraPro ? '\nFor status "actions", return exactly one tool call. Put code for file changes inside its arguments.'
+          + (maxTokens > 0 ? ' For a new large file, use write with path and content containing a short working scaffold; extend it after the tool result arrives.' : '') : '') });
+      // Only repeat short human requests after synthetic turns. Never put
+      // user text or tool output in the system prompt or duplicate it on disk.
+      const last = messages.at(-1);
+      if (!flattened && last?.role === 'user') {
+        const source = last._reachMeta?.source;
+        const request = latestUserRequest(this._agent().messages);
+        if (request && request.length <= 1500 && (source === 'tool-summary' || source === 'recovery')) {
+          const guidance = source === 'tool-summary'
+            ? 'Use the results above. Avoid repeating successful actions. If you have enough evidence, return status "complete" with your findings in message.'
+            : 'Apply the correction above and answer the user directly.';
+          reminder.push({ role: 'user', content: guidance + '\nUser request: ' + request });
+        } else if (!source && request && last.content === request && messages.some(m => m.role === 'assistant')) {
+          // Distinguish a follow-up from old completion and review instructions.
+          messages = messages.with(-1, { ...last, content: 'New user request. Use earlier results as context. Return one JSON object answering this request. '
+            + 'For advice, give concrete suggestions without making changes.\n\n' + request });
+        }
+      }
+    }
     const body = {
       model: this.model,
-      messages: normalizeChatMessages([...messages, { role: 'system', content: budgetPolicy({ maxTokens, purpose, budgets: this._budgets(), round: this.requestRound || 1, contextChars: contextChars(messages), concise }) }, ...reminder]),
+      messages: normalizeChatMessages([...messages, { role: 'system', content: budgetPolicy({ maxTokens, purpose, budgets, round: this.requestRound || 1, contextChars: contextChars(messages), concise }) }, ...reminder]),
       stream: stream && !this.noStreaming,
     };
     if (!this.textOnly) {
@@ -714,6 +741,7 @@ class AgentLoop {
     if (result?.usage && this._agent()) {
       this._agent().lastUsage = {
         ...result.usage,
+        routeKey: this._inputRouteKey(),
         measuredTokens: contextTokens(messages)
           + countRealtimeTokens(result.content || '')
           + countRealtimeTokens(result.reasoning || ''),
@@ -1089,9 +1117,7 @@ class AgentLoop {
     this.turnResults = [];
     // Resolve the human task once, before retention, compaction or tool summaries
     // can displace it. A paused turn's "continue" retains its original request.
-    const task = agent.messages.findLast(m => m.role === 'user' && (!m._reachMeta?.source
-      || ['user', 'user-steering', 'nurse-user', 'team-user'].includes(m._reachMeta.source)));
-    this.inspectionFrom = this.projectDir && requestsWorkspaceInspection(task?._reachMeta?.display || task?.content) ? 0 : null;
+    this.inspectionFrom = this.projectDir && requestsWorkspaceInspection(latestUserRequest(agent.messages)) ? 0 : null;
     this.jevRepairUsed = false;
     this.readMemo = this._budgets().memoizeReads ? new ReadMemo(this.projectDir) : null;
     this._rateLimitRetries = 0;
@@ -1217,6 +1243,8 @@ class AgentLoop {
           native: this.nativeTools,
           confirm: parsed.invalid ? null : parsed.confirm,
           control: parsed.control,
+          answer: parsed.display,
+          request: latestUserRequest(this._agent().messages),
           invalid: parsed.invalid,
           validationError: parsed.error,
           edits: Object.keys(this._agent()?.pendingEdits || {}).length > 0,

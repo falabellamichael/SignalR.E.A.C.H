@@ -6,6 +6,7 @@ async function setAgentModel(agentId, model) {
     agentMetaEl.textContent = `${currentAgent.dir} · ${currentAgent.model || 'default model'}${currentAgent.parentChatId ? ' · ⑂ branch' : ''}`;
     $('#agent-info-summary-model').textContent = currentAgent.model || 'Default model';
     window.ReachWorkspace?.sync();
+    refreshContextStatus();
   }
   return result.agent;
 }

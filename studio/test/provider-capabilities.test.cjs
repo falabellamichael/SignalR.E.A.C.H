@@ -92,12 +92,15 @@ test('large automatic catalog refresh saves once, retains the selected model, an
   });
   const catalog = { data: Array.from({ length: 1074 }, (_, i) => ({
     id: i ? `model-${i}` : 'devin-chat',
+    ...(i ? { context_window: 262144 } : {}),
     capabilities: { outputTokenLimit: false, automaticOutput: true, jsonSchema: false },
   })) };
   assert.equal(store.recordCatalog('subscription', endpoint, catalog), true);
   assert.equal(loads, 1);
   assert.equal(saves, 1, 'one settings save and synchronization trigger for the entire catalog');
   assert.equal(settings.connections[0].capabilities.length, 32);
+  assert.equal(store.get('subscription', endpoint, 'model-1').contextTokens, 262144, 'chat override outside the persisted 32 entries');
+  assert.equal(store.get('subscription', endpoint + '/other', 'model-1'), null);
   assert.deepEqual(store.get('subscription', endpoint, 'devin-chat'), {
     endpoint, model: 'devin-chat', streaming: true, textOnly: true,
     outputTokenLimit: false, automaticOutput: true, jsonSchema: false,
@@ -108,6 +111,43 @@ test('large automatic catalog refresh saves once, retains the selected model, an
   assert.equal(store.recordCatalog('subscription', endpoint, catalog), true);
   assert.equal(saves, 2);
   assert.equal(store.get('subscription', endpoint, 'devin-chat').outputTokenLimit, true);
+  delete catalog.data[1].context_window;
+  store.recordCatalog('subscription', endpoint, catalog);
+  assert.equal(store.get('subscription', endpoint, 'model-1').contextTokens, undefined, 'a refresh replaces the in-memory catalog');
+});
+
+test('the selected endpoint and model determine capacity, independent of compression and output limits', () => {
+  const endpoint = 'http://models.invalid/v1';
+  let settings = { connections: [{ id: 'c', endpoint, model: 'a' }] };
+  const store = createCapabilityStore({ load: () => settings, save: next => { settings = next; } });
+  store.recordCatalog('c', endpoint, { models: [
+    { model: 'a', max_context_tokens: 262144, max_output_tokens: 65536 },
+    { key: 'b', limits: { contextWindowTokens: '128000' } },
+    { id: 'c', metadata: { context_length: 1000000 } },
+    { id: 'input', inputTokenLimit: 32000 },
+    { id: 'unknown', max_output_tokens: 64000, context_window: 'unlimited' },
+  ] });
+  const agent = { settings: {}, messages: [{ role: 'user', content: 'Hello' }] };
+  const loop = new AgentLoop({ agentId: 'test', store: { get: () => agent }, endpoint, model: 'a',
+    connectionId: 'c', capabilityStore: store, budgets: { ...resolveBudgets(), contextTrigger: 150000 } });
+  assert.equal(loop.contextStatus().contextWindowTokens, 262144);
+  agent.lastUsage = { routeKey: loop._inputRouteKey(), totalTokens: 80000, measuredTokens: loop.contextStatus().usedTokens };
+  assert.equal(loop.contextStatus().usedTokens, 80000);
+  loop.model = 'b';
+  assert.equal(loop.contextStatus().contextWindowTokens, 128000);
+  assert.ok(loop.contextStatus().usedTokens < 80000, 'usage calibration is per route');
+  loop.model = 'c';
+  assert.equal(loop.contextStatus().contextWindowTokens, 1000000);
+  loop.model = 'input';
+  assert.equal(loop.contextStatus().maxInputTokens, 32000);
+  assert.equal(loop.contextStatus().contextWindowTokens, null);
+  loop.model = 'unknown';
+  assert.equal(loop.contextStatus().contextWindowTokens, null);
+  assert.equal(loop.contextStatus().remainingTokens, null);
+  store.recordCatalog('c', endpoint, [{ id: 'unknown', capabilities: { context_window: 1024 } }]);
+  const over = loop.contextStatus({ streamTokens: 2048 });
+  assert.equal(over.contextWindowTokens, 1024, 'the window cannot grow to match an oversized draft');
+  assert.equal(over.remainingTokens, 0);
 });
 
 test('a second loop on one connection skips a reasoning parameter already rejected by its provider', async t => {

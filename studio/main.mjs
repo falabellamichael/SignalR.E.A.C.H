@@ -69,7 +69,7 @@ const { createSettingsStore } = require('./agent/settings-store.cjs');
 const { createCliSettingsBridge, SCOPE_FIELDS: settingsScopeFields } = require('./agent/cli-settings-bridge.cjs');
 const { McpManager } = require('./agent/mcp.cjs');
 const { createHostedAccount, MANAGED_ID: HOSTED_CONNECTION_ID } = require('./agent/hosted-account.cjs');
-const { createCapabilityStore } = require('./agent/provider-capabilities.cjs');
+const { createCapabilityStore, catalogModels } = require('./agent/provider-capabilities.cjs');
 const { resolveEndpoint, providerRequestOptions, isLoginProvidersEndpoint, LOGIN_PROVIDERS_ENDPOINT, providerFetch, configureSubscriptions } = require('./agent/endpoint.cjs');
 const subscriptions = require('./agent/subscription-providers.cjs').createSubscriptionProviders();
 configureSubscriptions(subscriptions);
@@ -434,7 +434,7 @@ async function listProviderModels(payload = {}) {
     if (!res.ok) return { ok: false, err: `HTTP ${res.status}` };
     const data = await res.json();
     capabilityStore.recordCatalog(connectionId, base, data);
-    const entries = (data.data || []).filter(m => m && typeof m.id === 'string' && m.id);
+    const entries = catalogModels(data);
     const ids = entries.map(m => m.id).sort();
     // Display names ride alongside the id list: ids stay the contract for
     // request dispatch and stored settings, names are what the picker shows.
@@ -704,7 +704,10 @@ async function getAgentLoop(agentId, { autoRoute, newTurn = false } = {}) {
     if (autoRoute) throw new Error('Wait for the current run before applying a new Auto selection.');
     return cached;
   }
-  if (cached && !cached.settingsStale && (!newTurn || !autoRoute && !cached.autoRoute)) return cached;
+  if (cached && !cached.settingsStale && (!newTurn || !autoRoute && !cached.autoRoute)) {
+    if (newTurn) await capabilityStore.discover(cached.connectionId, cached.endpoint, cached.accessKey);
+    return cached;
+  }
   // Edit-review resumes retain the same turn's route. A new prompt replaces it.
   if (!newTurn && autoRoute === undefined) autoRoute = cached?.autoRoute || null;
   const store = getAgentStore();
@@ -1334,7 +1337,7 @@ function registerIpc() {
     const agent = getAgentStore().get(id);
     if (!agent) return null;
     const active = agentLoops.get(id);
-    if (active) return active.contextStatus();
+    if (active && (active.running || !active.settingsStale)) return active.contextStatus();
     const settings = loadSettings();
     const pinnedCandidate = agent.connectionId ? connections.findConnection(settings, agent.connectionId) : null;
     const selectedConnection = (pinnedCandidate?.enabled === false ? null : pinnedCandidate) || connections.activeConnection(settings);
@@ -1345,13 +1348,14 @@ function registerIpc() {
     const connectionId = selectedConnection?.id || '';
     const model = agent.model || selectedConnection?.model || settings.model || '';
     const accessKey = selectedConnection ? selectedConnection.accessKey || '' : settings.accessKey || '';
-    if (endpoint && model && !capabilityStore.get(connectionId, endpoint, model)?.contextTokens) {
+    if (endpoint && model) {
       await capabilityStore.discover(connectionId, endpoint, accessKey);
     }
     const loop = new AgentLoop({
       agentId: id,
       store: getAgentStore(),
       endpoint,
+      accessKey,
       connectionId,
       capabilityStore,
       model,
@@ -1661,7 +1665,7 @@ function registerIpc() {
           if (!response.ok) return;
           const data = await response.json();
           capabilityStore.recordCatalog(mc.connectionId || '', memberEndpoint, data);
-          const ids = new Set((Array.isArray(data?.data) ? data.data : []).map(model => model?.id).filter(id => typeof id === 'string' && id));
+          const ids = new Set(catalogModels(data).map(model => model.id));
           if (ids.size) catalogs.set(memberEndpoint, ids);
         } catch { /* No usable catalog: let the normal chat request decide. */ }
       }));

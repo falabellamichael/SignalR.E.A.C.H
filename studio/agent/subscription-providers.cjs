@@ -100,20 +100,36 @@ function createSubscriptionProviders({ spawnImpl = spawn, resolveExecutable = ex
     if (auth.status !== 'connected') throw new Error(`Sign in to ${label(provider)} in Settings → Connections first.`);
     const old = cache.get(provider);
     if (old && old.until > Date.now()) return old.models;
-    const result = await run(provider, provider === 'codex' ? ['debug', 'models'] : ['models'], { signal });
+    let result = await run(provider, provider === 'codex' ? ['debug', 'models'] : ['models', 'list', '--format', 'json'], { signal });
+    // Older Devin clients only have the human-readable catalog.
+    if (provider === 'devin' && result.code !== 0) result = await run(provider, ['models'], { signal });
     if (result.code !== 0) throw new Error(`${label(provider)} could not list subscription models. Check your sign-in.`);
-    let ids;
+    const entries = new Map();
+    const add = (id, window) => {
+      if (typeof id !== 'string' || !/^[\w.-]+$/.test(id) || entries.has(id)) return;
+      entries.set(id, { id, name: id, ...(Number.isSafeInteger(window) && window > 0 ? { context_window: window } : {}) });
+    };
+    let data;
+    try { data = JSON.parse(result.output); } catch { /* Legacy Devin text is handled below. */ }
     if (provider === 'codex') {
-      let data;
-      try { data = JSON.parse(result.output); } catch { throw new Error('Codex returned an invalid model catalog.'); }
-      ids = (Array.isArray(data) ? data : data.models || []).filter(m => m.visibility !== 'hide').map(m => m.slug);
+      const models = Array.isArray(data) ? data : data?.models;
+      if (!Array.isArray(models)) throw new Error('Codex returned an invalid model catalog.');
+      // max_context_window can require an opt-in that Studio never sends.
+      for (const m of models) if (m && m.visibility !== 'hide') add(m.slug, m.context_window);
+    } else if (Array.isArray(data?.families)) {
+      for (const family of data.families) {
+        if (!Array.isArray(family?.variants)) continue;
+        for (const m of family.variants) add(m?.model_uid, m?.max_context_tokens);
+      }
     } else {
-      ids = result.output.split(/\r?\n/).filter(line => /^\s{2,}\S/.test(line) && !/^\s*aliases:/.test(line))
-        .map(line => line.trim().split(/\s+/)[0]).filter(id => /^[\w.-]+$/.test(id));
+      for (const line of result.output.split(/\r?\n/)) {
+        const match = /^\s{2,}([\w.-]+)\s+/.exec(line);
+        if (match) add(match[1]);
+      }
     }
-    ids = [...new Set(ids.filter(id => typeof id === 'string' && /^[\w.-]+$/.test(id)))];
-    if (!ids.length) throw new Error(`${label(provider)} returned no subscription models.`);
-    const rows = [{ id: `${provider}-chat`, name: `${label(provider)} · default model` }, ...ids.map(id => ({ id, name: id }))]
+    if (!entries.size) throw new Error(`${label(provider)} returned no subscription models.`);
+    // The CLI selects its own default. A specific model's window belongs only to that model.
+    const rows = [{ id: `${provider}-chat`, name: `${label(provider)} · default model` }, ...entries.values()]
       .map(row => ({ ...row, capabilities: { outputTokenLimit: false, automaticOutput: true, jsonSchema: false } }));
     cache.set(provider, { until: Date.now() + 60000, models: rows });
     return rows;
