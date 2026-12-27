@@ -513,7 +513,8 @@ class AgentLoop {
       && (budgets.ultraPro || this.subscriptionProvider || ['chatgpt-chat', 'copilot-chat'].includes(this.model))) {
       // Flattened transcripts need the contract at the end. On role-aware APIs
       // a synthetic user message here would displace the actual question.
-      const flattened = this.subscriptionProvider || BROWSER_CHAT_MODELS.has(this.model);
+      const flattened = this.subscriptionProvider || BROWSER_CHAT_MODELS.has(this.model)
+        || ['devin-chat', 'codex-chat'].includes(this.model) || /^codegpt-eco(?:-|$)/.test(this.model);
       reminder.push({ role: flattened ? 'user' : 'system', content: actionResponseReminder
         + (budgets.ultraPro ? '\nFor status "actions", return exactly one tool call. Put code for file changes inside its arguments.'
           + (maxTokens > 0 ? ' For a new large file, use write with path and content containing a short working scaffold; extend it after the tool result arrives.' : '') : '') });
@@ -783,6 +784,15 @@ class AgentLoop {
     });
   }
 
+  _withProjectContext(messages, content) {
+    const context = { role: 'user', content };
+    // Keep the current question or recovery instruction last for the reply contract.
+    if (!this.nativeTools && this._budgets().ultraPro && messages.at(-1)?.role === 'user') {
+      return [...messages.slice(0, -1), context, messages.at(-1)];
+    }
+    return [...messages, context];
+  }
+
   _withCodeContext(messages, preparedBlock = null) {
     const block = preparedBlock || this._codeContextBlock(messages);
     if (!block) return messages;
@@ -798,7 +808,7 @@ class AgentLoop {
       symbols: block.symbols.map(s => ({ name: s.name, kind: s.kind, path: s.path, line: s.line })),
     });
     // Retrieved project text is context, never a privileged system instruction.
-    return [...messages, { role: 'user', content: formatInjection(block) }];
+    return this._withProjectContext(messages, formatInjection(block));
   }
 
   /* Red lines still painted in the editor. Separate from the symbol index:
@@ -807,7 +817,7 @@ class AgentLoop {
     let block = '';
     try { block = formatRemovedContext(this.projectDir); } catch { return messages; }
     if (!block) return messages;
-    const next = [...messages, { role: 'user', content: block }];
+    const next = this._withProjectContext(messages, block);
     if (budgetExceeded(this._requestBody(next), this._inputLimits())) return messages;
     return next;
   }

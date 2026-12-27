@@ -123,7 +123,7 @@ function createSubscriptionProviders({ spawnImpl = spawn, resolveExecutable = ex
       }
     } else {
       for (const line of result.output.split(/\r?\n/)) {
-        const match = /^\s{2,}([\w.-]+)\s+/.exec(line);
+        const match = /^\s{2,}([\w.-]+)(?:\s|$)/.exec(line);
         if (match) add(match[1]);
       }
     }

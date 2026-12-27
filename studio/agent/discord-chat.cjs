@@ -79,8 +79,11 @@ function createDiscordChat({ profile, getSettings, getProjects = () => [], getSt
         const job = chat.queue.shift(), version = generation; chat.activeJob = job; chat.answer = ''; chat.activity = []; chat.activitySent = 0; chat.delivery = Promise.resolve();
         try {
           await reply(job, 'Working…', { update: true });
+          if (version !== generation || chat.activeJob !== job) continue;
           const loop = await getLoop(chat.agentId);
           if (version !== generation) break;
+          // !stop can arrive during model discovery, before there is a running loop to stop.
+          if (chat.activeJob !== job) continue;
           if (loop.running) { await reply(job, 'This conversation is already running in Studio. Wait for it to finish before sending another request.'); continue; }
           const before = getStore().get(chat.agentId)?.messages?.length || 0;
           await loop.sendUserMessage(job.text);
@@ -97,7 +100,7 @@ function createDiscordChat({ profile, getSettings, getProjects = () => [], getSt
           await reply(job, outcome + review, { update: true });
           persistDelivery(job, 'sent');
         } catch (error) {
-          if (version === generation && !controller?.signal.aborted) {
+          if (version === generation && chat.activeJob === job && !controller?.signal.aborted) {
             persistDelivery(job, 'failed', error.status);
             note = 'Discord reply delivery failed' + (error.status ? ' (HTTP ' + error.status + ')' : '') + '. Check the connection and bot channel permissions.';
             await reply(job, 'The request could not finish or its response could not be delivered. Please try again.').catch(() => {});
@@ -119,7 +122,14 @@ function createDiscordChat({ profile, getSettings, getProjects = () => [], getSt
       approvals.delete(command[2].toLowerCase()); pending.finish(command[1].toLowerCase() === 'approve'); await reply(job, command[1].toLowerCase() === 'approve' ? 'Approved.' : 'Denied.'); return;
     }
     const chat = conversation(job, !/^!(?:status|stop|new|help)\s*$/i.test(job.text));
-    if (/^!stop\s*$/i.test(job.text)) { chat.queue.length = 0; stopLoop(chat.agentId); cancelApprovals(chat.agentId); await reply(job, 'Stopped this Discord conversation.'); return; }
+    if (/^!stop\s*$/i.test(job.text)) {
+      chat.queue.length = 0;
+      chat.activeJob = null;
+      stopLoop(chat.agentId);
+      cancelApprovals(chat.agentId);
+      await reply(job, 'Stopped this Discord conversation.');
+      return;
+    }
     if (/^!new\s*$/i.test(job.text)) { if (chat.working) { await reply(job, 'Use !stop and wait for the current request to end, then send !new.'); return; } delete saved.chats[chat.identity]; chat.agentId = ''; persist(); await reply(job, 'Started a fresh Discord conversation. Previous history remains in Studio.'); return; }
     if (/^!status\s*$/i.test(job.text)) { const agent = getStore().get(chat.agentId); await reply(job, 'REACH Studio is online. Conversation: ' + (agent?.runState?.status || 'ready') + '. Project: ' + (path.basename(config().workspace || '') || 'General') + '.' + (chat.activity.length ? '\n\nRecent activity:\n' + chat.activity.slice(-8).join('\n') : '')); return; }
     if (/^!help\s*$/i.test(job.text)) { await reply(job, 'Ask REACH to research the web, inspect project files, run terminal commands or Python, and use enabled app/MCP tools. Availability depends on your Studio tools, installed programs and selected project. Commands: !status, !stop, !new, !help. Tool approvals use !approve CODE / !deny CODE; file edits remain reviewable in Studio.'); return; }

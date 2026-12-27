@@ -104,6 +104,30 @@ test('Ultra Pro keeps the follow-up last and corrects a copied completion withou
   assert.equal(f.agent.messages.at(-1)._reachMeta.display, suggestions);
 });
 
+test('Ultra Pro keeps retrieved snippets before the follow-up and recovery request', async t => {
+  const f = await fixture(t, 'nemotron', [], { budgets: { ultraPro: true } });
+  const task = 'Suggest improvements to the importer.';
+  f.agent.messages = [{ role: 'assistant', content: complete(answer) }, { role: 'user', content: task }];
+  const block = { symbols: [], text: 'project snippet' };
+  for (const source of ['', 'tool-summary', 'recovery']) {
+    const messages = [...f.agent.messages];
+    if (source) messages.push({ role: 'user', content: 'Additional data', _reachMeta: { source } });
+    const body = f.loop._requestBody(f.loop._withCodeContext(messages, block));
+    assert.ok(body.messages.at(-1).content.endsWith(task), source);
+    assert.ok(body.messages.some(m => m.role === 'user' && m.content.includes(block.text)));
+    assert.ok(!body.messages[0].content.includes(block.text));
+  }
+});
+
+test('Ultra Pro keeps the reply contract last for flattened tray chats', async t => {
+  for (const model of ['devin-chat', 'codex-chat', 'codegpt-eco']) {
+    const f = await fixture(t, model, [], { budgets: { ultraPro: true } });
+    const body = f.loop._requestBody([{ role: 'user', content: 'Review the importer.' }]);
+    assert.equal(body.messages.at(-1).role, 'user');
+    assert.ok(body.messages.at(-1).content.includes(actionResponseReminder), model);
+  }
+});
+
 test('Ultra Pro keeps tool data separate from the latest human request after steering', async t => {
   const f = await fixture(t, 'nemotron-cascade-3-30b-a3b', [], { budgets: { ultraPro: true } });
   const task = 'Focus on slow PDF imports.';

@@ -80,7 +80,7 @@ function fixture({ signedIn = true, holdPrompt = false, failPrompt = false, lega
           { slug: 'hidden', visibility: 'hide' },
         ] }));
         else if (legacyDevin && args.includes('--format')) return child.close(1);
-        else if (legacyDevin) child.stdout.write('Available models\nFamily\n  aliases: alias\n  swe-fixture    Name [Free]\n');
+        else if (legacyDevin) child.stdout.write('Available models\nFamily\n  aliases: alias\n  swe-fixture    Name [Free]\n  swe-bare\n');
         else child.stdout.write(JSON.stringify({ families: [{ variants: [
           { model_uid: 'swe-fixture', max_context_tokens: 262144, max_output_tokens: 65536 },
         ] }] }));
@@ -133,7 +133,7 @@ test('Devin asks for structured model data and still supports an older text-only
   const models = await f.client.models('devin');
   assert.deepEqual(f.calls.filter(call => call.args[0] === 'models').map(call => call.args),
     [['models', 'list', '--format', 'json'], ['models']]);
-  assert.deepEqual(models.map(row => row.id), ['devin-chat', 'swe-fixture']);
+  assert.deepEqual(models.map(row => row.id), ['devin-chat', 'swe-fixture', 'swe-bare']);
   assert.equal(models[1].context_window, undefined);
 });
 
