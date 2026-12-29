@@ -265,7 +265,7 @@ Phase 0 ──► Phase 1 ──► Phase 2 ──► Phase 3 ──► Phase 4/
 | --- | --- |
 | `studio/main.mjs lines` | 5,200 |
 | `studio/renderer/app.js lines` | 213 |
-| `studio/preload.cjs lines` | 262 |
+| `studio/preload.cjs lines` | 257 |
 | `studio/agent modules` | 117 |
 | `studio/renderer scripts` | 58 |
 | `studio/test files` | 151 |

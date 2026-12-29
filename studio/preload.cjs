@@ -5,12 +5,7 @@ contextBridge.exposeInMainWorld('reach', {
   chrome: {
     get: () => ipcRenderer.invoke('chrome:get'),
     command: id => ipcRenderer.invoke('chrome:command', id),
-    onEvent: callback => {
-      if (typeof callback !== 'function') return () => {};
-      const listener = (_event, data) => callback(data);
-      ipcRenderer.on('chrome:event', listener);
-      return () => ipcRenderer.removeListener('chrome:event', listener);
-    },
+    onEvent: cb => { if (typeof cb !== 'function') return () => {}; const fn = (_e, d) => cb(d); ipcRenderer.on('chrome:event', fn); return () => ipcRenderer.removeListener('chrome:event', fn); },
   },
   pet: { command: (action, value) => ipcRenderer.invoke('pet:command', action, value), onState: cb => ipcRenderer.on('pet:state', (_e, state) => cb(state)) },
   appConnections: { command: (action, value) => ipcRenderer.invoke('app-connections:command', action, value) },
