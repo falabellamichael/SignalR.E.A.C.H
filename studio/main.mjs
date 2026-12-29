@@ -1,4 +1,4 @@
-import { app, nativeTheme, BrowserWindow, ipcMain, dialog, shell, safeStorage, Notification } from 'electron';
+import { app, nativeTheme, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage, Notification } from 'electron';
 import { createPetWindowController } from './pet-window.mjs';
 import path from 'path';
 import fs from 'fs';
@@ -79,6 +79,7 @@ const { testPlugin, getGitInfo, sanitizePlugins } = require('./agent/plugins.cjs
 const { createAppConnections } = require('./agent/app-connections.cjs');
 const { createCompanionChat, companionSettings, companionPrompt } = require('./agent/companion-chat.cjs');
 const { createDiscordChat } = require('./agent/discord-chat.cjs');
+const { installApplicationMenu, getDesktopChrome, runDesktopChromeCommand, attachWindowChrome } = require('./desktop-chrome.cjs');
 const telemetry = new Telemetry({ getSettings: loadSettings });
 let studioBrowser = null;
 let discordBrowser = null;
@@ -906,6 +907,10 @@ async function dispatchAgentMessage({ id, text, attachmentIds = [], autoToken, m
 }
 
 function registerIpc() {
+  const chromeIndexPath = path.join(rootDir, 'renderer', 'index.html');
+  const chromeLogoPath = path.join(rootDir, 'assets', 'icon.png');
+  ipcMain.handle('chrome:get', event => getDesktopChrome(event, { win, Menu, indexPath: chromeIndexPath, logoPath: chromeLogoPath, title: 'Reach Studio' }));
+  ipcMain.handle('chrome:command', (event, id) => runDesktopChromeCommand(event, id, { win, Menu, indexPath: chromeIndexPath }));
   ipcMain.handle('subscription:signIn', async (event, provider) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win?.webContents.mainFrame) {
       throw new Error('Subscription sign-in is available only in Studio.');
@@ -3178,10 +3183,12 @@ function registerIpc() {
 // ---------- window ----------
 function createWindow({ show = true } = {}) {
   win = new BrowserWindow({
+    ...(process.platform === 'win32' ? { frame: false } : {}),
     width: 1440,
     height: 860,
     minWidth: 1000, // supported shell minimum; narrower widths clip the chat column
     minHeight: 640,
+    title: 'Reach Studio',
     backgroundColor: themeChoice().bg,
     icon: process.platform === 'win32'
       ? path.join(rootDir, 'assets', 'icon.ico')
@@ -3195,6 +3202,7 @@ function createWindow({ show = true } = {}) {
       sandbox: true,
     },
   });
+  attachWindowChrome(win);
   if (show) win.once('ready-to-show', () => win.show());
   studioBrowser = new StudioBrowser(win);
   discordBrowser = new StudioBrowser(win, { partition: 'persist:reach-discord-browser', background: true });
@@ -3231,6 +3239,7 @@ app.whenReady().then(() => {
   });
   engines.configure(path.join(app.getPath('userData'), 'engine-ledger.jsonl'));
   nativeTheme.themeSource = themeChoice().scheme;
+  installApplicationMenu({ Menu, app, shell });
   reachProcess.configure(loadSettings);
   registerIpc();
   // Use Studio's live services and system vault; the terminal never writes the

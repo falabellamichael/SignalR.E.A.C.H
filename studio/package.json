@@ -67,6 +67,7 @@
     },
     "files": [
       "main.mjs",
+      "desktop-chrome.cjs",
       "preload.cjs",
       "pet-preload.cjs",
       "pet-window.mjs",
