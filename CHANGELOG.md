@@ -1,5 +1,17 @@
 # Changelog
 
+## [26.12.5](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.4...v26.12.5) (2026-12-29)
+
+
+### Features
+
+* **studio:** add custom Windows top bar with REACH logo and menus ([94bf7bb](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/94bf7bb805cf93176c888f2de2b55781b90b8d1f))
+
+
+### Bug Fixes
+
+* **studio:** keep preload.cjs within module size budget ([bdb2eaf](https://github.com/falabellamichael/SignalR.E.A.C.H/commit/bdb2eaf0d7f90ab237147c1ccf584c190f7eb060))
+
 ## [26.12.4](https://github.com/falabellamichael/SignalR.E.A.C.H/compare/v26.12.3...v26.12.4) (2026-12-27)
 
 
