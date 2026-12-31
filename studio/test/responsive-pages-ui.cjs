@@ -661,10 +661,10 @@ const timeout = setTimeout(() => { console.error('Responsive pages UI timed out'
     }
     fs.writeFileSync(path.join(root,`browser-260px-${mode}.png`),(await win.capturePage()).toPNG());
     await until(aligned,'Minimum-width Browser native bounds do not match its viewport');
-    await run("document.querySelector('#browser-elements').scrollIntoView({block:'nearest'});");
+    await run("document.querySelector('#browser-elements').scrollIntoView({block:'nearest',inline:'nearest'});");
     await delay(50);
-    const chrome = await run("(() => { const el=document.querySelector('.browser-chrome'); return el && {top:el.scrollTop,height:el.clientHeight,content:el.scrollHeight}; })()");
-    assert.ok(chrome && chrome.content > chrome.height && chrome.top > 0,'Short Browser toolbar must scroll to its lower controls');
+    const scrolled = await run("document.querySelector('.browser-actions').scrollLeft > 0");
+    assert.ok(scrolled,'Narrow Browser actions must scroll sideways to reach Elements');
     await click('#browser-elements');
     assert.equal(await run("document.querySelector('#browser-elements').getAttribute('aria-pressed')"),'true','Scrolled Browser tool must remain clickable');
     await click('#browser-elements');

@@ -817,15 +817,15 @@ button.tiny { padding: 1px 7px; font-size: 11px; }
 .file-drawer[data-panel="browser"] > :is(#drawer-context, #file-tree, #drawer-resizer-y, .editor-main) { display: none; }
 #browser-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .browser-tabstrip, .browser-toolbar { display: flex; align-items: center; gap: 5px; padding: 6px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
-#browser-tabs { display: flex; flex: 1; overflow-x: auto; min-width: 0; gap: 4px; }
+#browser-tabs, .browser-actions { flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#browser-tabs { display: flex; gap: 4px; }
+#browser-new, .browser-tab, .browser-actions > button { flex: none; white-space: nowrap; }
 .browser-tab { display: flex; min-width: 90px; max-width: 180px; border: 1px solid var(--line); border-radius: 5px; }
 .browser-tab.active { border-color: var(--gold); }
 .browser-tab button { border: 0; padding: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-tab button:first-child { flex: 1; min-width: 0; }
 .browser-toolbar input { min-width: 0; flex: 1; padding: 7px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 5px; font: inherit; }
 .browser-toolbar input:focus { outline: 1px solid var(--gold-dim); }
-.browser-actions { flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.browser-actions > button { flex: 0 0 auto; white-space: nowrap; }
 #browser-elements[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); background: var(--panel2); }
 .browser-bookmarks { display: flex; gap: 4px; flex-wrap: wrap; max-height: 80px; overflow: auto; padding: 0 6px; flex-shrink: 0; }
 .browser-bookmarks button { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1522,10 +1522,12 @@ input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
 .theme-pill:hover { border-color: var(--gold-dim); }
 .theme-pill:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
 .theme-pill select {
-  border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px;
+  border: 0; background: var(--panel); color: var(--text); font: inherit; font-size: 12px;
   padding: 0 4px 0 10px; max-width: 132px; cursor: pointer; border-radius: 18px 0 0 18px;
 }
 .theme-pill select:focus { outline: none; }
+/* The native popup renders separately from the pill. Keep its contrast independent of accent tint. */
+#theme-select option { background: var(--bg); color: var(--text); }
 .theme-pill-sep { display: grid; place-items: center; color: var(--dim); font-size: 13px; line-height: 1; padding: 0 1px; }
 .theme-pill .theme-accent {
   display: grid; place-items: center; width: 32px; border: 0; background: transparent;

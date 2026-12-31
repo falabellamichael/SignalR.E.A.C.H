@@ -118,7 +118,10 @@ test('Ultra_Pro uses one small action and a fresh contract without changing norm
   loop.capabilityStore = { get: () => ({ jsonSchema: true }) };
   const request = loop._requestBody([{ role: 'user', content: 'Build a game.' }]);
   assert.equal(request.response_format.json_schema.schema.properties.actions.maxItems, 1);
-  assert.match(request.messages.at(-1).content, /Return exactly one complete action/);
+  assert.deepEqual(request.messages.at(-1), { role: 'user', content: 'Build a game.' });
+  assert.match(request.messages[0].content, /at most ONE action/);
+  assert.match(request.messages[0].content, /one short sentence.*progress|progress.*one short sentence/i);
+  assert.doesNotMatch(JSON.stringify(request.messages), /The full delivered answer|current saved task above/i);
   assert.match(request.messages[0].content, /1200 characters/);
   assert.equal(require('../agent/agent-action.cjs').schema.properties.actions.maxItems, 8);
   store.appendMessage('a', { role: 'tool', content: 'verified results' });

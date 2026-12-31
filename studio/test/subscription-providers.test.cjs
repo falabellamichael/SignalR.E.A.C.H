@@ -45,7 +45,7 @@ for (const provider of ['devin', 'codex']) {
   });
 }
 
-function fixture({ signedIn = true, holdPrompt = false, failPrompt = false } = {}) {
+function fixture({ signedIn = true, holdPrompt = false, failPrompt = false, legacyDevin = false } = {}) {
   const calls = [], messages = [], configs = [];
   let login;
   const spawnImpl = (exe, args, options) => {
@@ -75,8 +75,16 @@ function fixture({ signedIn = true, holdPrompt = false, failPrompt = false } = {
         child.stdout.write(signedIn ? exe === 'codex' ? 'Logged in using ChatGPT' : 'Logged in (via Devin).\nEmail: private@example.test' : 'Not logged in');
         child.close(signedIn ? 0 : 1);
       } else if (args.includes('models')) {
-        child.stdout.write(exe === 'codex' ? JSON.stringify({ models: [{ slug: 'codex-visible', visibility: 'list' }, { slug: 'hidden', visibility: 'hide' }] })
-          : 'Available models\nFamily\n  aliases: alias\n  swe-fixture    Name [Free]\n'); child.close(0);
+        if (exe === 'codex') child.stdout.write(JSON.stringify({ models: [
+          { slug: 'codex-visible', visibility: 'list', context_window: 272000, max_context_window: 872000 },
+          { slug: 'hidden', visibility: 'hide' },
+        ] }));
+        else if (legacyDevin && args.includes('--format')) return child.close(1);
+        else if (legacyDevin) child.stdout.write('Available models\nFamily\n  aliases: alias\n  swe-fixture    Name [Free]\n  swe-bare\n');
+        else child.stdout.write(JSON.stringify({ families: [{ variants: [
+          { model_uid: 'swe-fixture', max_context_tokens: 262144, max_output_tokens: 65536 },
+        ] }] }));
+        child.close(0);
       } else if (args[0] === 'exec') {
         fs.writeFileSync(args[args.indexOf('-o') + 1], 'native answer'); child.close(0);
       }
@@ -107,6 +115,9 @@ test('status and native catalogs expose no credentials and distinguish signed-ou
     const models = await f.client.models(provider);
     assert.equal(models[0].id, provider + '-chat');
     assert.equal(models.length, 2);
+    assert.equal(models[0].context_window, undefined, 'unresolved default cannot borrow another model window');
+    assert.equal(models[1].context_window, provider === 'devin' ? 262144 : 272000);
+    assert.equal(models[1].capabilities.outputTokenLimit, false);
     assert.equal(models.some(m => m.id === 'hidden' || m.id === 'aliases:'), false);
   }
   const out = fixture({ signedIn: false });
@@ -114,6 +125,16 @@ test('status and native catalogs expose no credentials and distinguish signed-ou
   assert.equal(response.status, 503);
   assert.match((await response.json()).error.message, /Sign in to Devin/);
   f.client.close(); out.client.close();
+});
+
+test('Devin asks for structured model data and still supports an older text-only client', async t => {
+  const f = fixture({ legacyDevin: true });
+  t.after(() => f.client.close());
+  const models = await f.client.models('devin');
+  assert.deepEqual(f.calls.filter(call => call.args[0] === 'models').map(call => call.args),
+    [['models', 'list', '--format', 'json'], ['models']]);
+  assert.deepEqual(models.map(row => row.id), ['devin-chat', 'swe-fixture', 'swe-bare']);
+  assert.equal(models[1].context_window, undefined);
 });
 
 test('browser OAuth runs the official login command once and reports pending until completion', async () => {

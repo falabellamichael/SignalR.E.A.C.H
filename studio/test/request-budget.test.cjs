@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { measureRequest, inputLimitFromError, budgetExceeded, budgetRatio } = require('../agent/request-budget.cjs');
+const { contextTokens, countRealtimeTokens } = require('../agent/context.cjs');
 
 test('wire measurement counts UTF-8 and JSON escaping in the actual envelope', () => {
   const body = { model: 'm', messages: [{ role: 'user', content: 'é漢字\n"\\' }],
@@ -12,8 +13,18 @@ test('wire measurement counts UTF-8 and JSON escaping in the actual envelope', (
   assert.equal(measured.messagesBytes, encoded(body.messages));
   assert.equal(measured.requestFieldsBytes, encoded({ messages: body.messages, tools: body.tools, response_format: body.response_format }));
   assert.equal(measured.requestBytes, encoded(body));
-  assert.equal(measured.inputTokens, encoded(body.messages) + encoded(body.tools) + encoded(body.response_format));
+  assert.equal(measured.inputTokens, contextTokens(body.messages) + countRealtimeTokens(JSON.stringify(body.tools))
+    + countRealtimeTokens(JSON.stringify(body.response_format)));
   assert.equal(measured.outputTokens, 100);
+});
+
+test('text longer than the token window in bytes still fits when its token estimate fits', () => {
+  const body = { messages: [{ role: 'user', content: 'Summarize this line.\n'.repeat(14000) }] };
+  const measured = measureRequest(body);
+  assert.ok(measured.messagesBytes > 262144 && measured.inputTokens < 262144);
+  assert.equal(budgetExceeded(body, { contextTokens: 262144 }), null);
+  assert.equal(budgetExceeded(body, { maxInputBytes: 262144, inputLimitScope: 'messages' }).unit, 'UTF-8 bytes');
+  assert.deepEqual(inputLimitFromError('{"error":{"max_context_tokens":262144}}', 400), { contextTokens: 262144 });
 });
 
 test('different byte scopes remain independent and exact limits fit', () => {

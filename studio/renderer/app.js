@@ -191,11 +191,14 @@ async function showTab(name) {
   window.ReachAccountMenu?.close({ returnFocus: false });
   const nextDir = drawerDir(name);
   if (hasUnsavedFilesOutside(nextDir) && !await confirmAction('There are unsaved editor changes. Discard them and switch project?')) return;
+  const wasInAgents = $('#page-agents').classList.contains('active');
+  if (wasInAgents && name !== 'agents') rememberChatScroll();
   for (const p of document.querySelectorAll('.page')) p.classList.remove('active');
   for (const tab of document.querySelectorAll('.tab')) tab.classList.remove('active');
   page.classList.add('active');
   $('#tab-' + name)?.classList.add('active');
   window.ReachWorkspace?.sync();
+  if (!wasInAgents && name === 'agents' && !isTeamsChatNewestFirst() && !activeTeamRun) restoreChatScroll();
   window.ReachWorkspaceShell?.markRail();
   if (name === 'workspace') window.ReachWorkspaceDash?.sync();
   if (name === 'home') window.ReachHome?.sync?.();

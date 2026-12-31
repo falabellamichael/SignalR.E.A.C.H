@@ -5,28 +5,41 @@
 // to another backend without inheriting the old backend's observations.
 const MAX_ENTRIES = 32;
 const { createHash } = require('node:crypto');
-const { providerRequestOptions, providerFetch } = require('./endpoint.cjs');
+const { providerRequestOptions, providerFetch, isLoginProvidersEndpoint } = require('./endpoint.cjs');
+
+function catalogModels(data) {
+  const rows = Array.isArray(data) ? data : data?.data ?? data?.models;
+  if (!Array.isArray(rows)) return [];
+  return rows.filter(row => row && typeof row === 'object')
+    .map(row => row.id ? row : { ...row, id: row.model ?? row.key })
+    .filter(row => typeof row.id === 'string' && row.id);
+}
 
 // Gateway byte limits and provider token windows are separate facts. Never
 // infer one from the other or guess an input scope absent from the catalog.
 function modelInputLimits(model) {
   if (!model || typeof model !== 'object') return {};
-  const caps = model.capabilities && typeof model.capabilities === 'object' ? model.capabilities : null;
+  const sources = [model, model.capabilities, model.limits, model.metadata, model.top_provider];
   const pickPositive = (...keys) => {
-    for (const k of keys) {
-      if (Number.isSafeInteger(model[k]) && model[k] > 0) return model[k];
-      if (caps && Number.isSafeInteger(caps[k]) && caps[k] > 0) return caps[k];
+    for (const key of keys) {
+      for (const source of sources) {
+        const raw = source?.[key];
+        const n = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+        if (Number.isSafeInteger(n) && n > 0) return n;
+      }
     }
     return 0;
   };
   const facts = {};
   const maxInputBytes = pickPositive('max_input_bytes');
-  const maxInputTokens = pickPositive('max_input_tokens');
-  const contextTokens = pickPositive('context_window', 'context_length', 'max_model_len', 'max_context_length');
+  const maxInputTokens = pickPositive('max_input_tokens', 'maxInputTokens', 'input_token_limit', 'inputTokenLimit');
+  const contextTokens = pickPositive('context_window', 'context_length', 'context_window_tokens',
+    'contextWindow', 'contextLength', 'contextWindowTokens', 'contextTokens',
+    'max_model_len', 'max_context_length', 'max_context_tokens', 'maxContextTokens', 'maxContextLength');
   if (maxInputBytes) facts.maxInputBytes = maxInputBytes;
   if (maxInputTokens) facts.maxInputTokens = maxInputTokens;
   if (contextTokens) facts.contextTokens = contextTokens;
-  const scope = model.input_limit_scope ?? caps?.input_limit_scope;
+  const scope = model.input_limit_scope ?? model.capabilities?.input_limit_scope;
   if (['messages', 'request_fields', 'request'].includes(scope)) facts.inputLimitScope = scope;
   if (!facts.inputLimitScope) delete facts.maxInputBytes;
   return facts;
@@ -68,6 +81,10 @@ function normalizeCapabilities(value) {
 
 function createCapabilityStore({ load, save }) {
   const discoveries = new Map();
+  // Keep the full catalog in memory for per-chat overrides and team members.
+  // Only a small selection belongs in the settings file.
+  const catalogs = new Map();
+  const catalogKey = (connection, endpoint) => JSON.stringify([connection.id, endpoint]);
   const target = (settings, connectionId, endpoint) =>
     settings?.connections?.find(c => c.id === connectionId)
       || settings?.connections?.find(c => c.endpoint === endpoint);
@@ -80,8 +97,8 @@ function createCapabilityStore({ load, save }) {
         const entries = normalizeCapabilities(connection.capabilities);
         const key = (endpoint, model) => JSON.stringify([endpoint, model]);
         const updated = new Map(entries.map(entry => [key(entry.endpoint, entry.model), entry]));
-        for (const model of Array.isArray(data?.data) ? data.data : []) {
-          if (typeof model?.id !== 'string' || !model.id) continue;
+        const catalog = new Map();
+        for (const model of catalogModels(data)) {
           const facts = modelInputLimits(model);
           if (typeof model.capabilities?.outputTokenLimit === 'boolean') facts.outputTokenLimit = model.capabilities.outputTokenLimit;
           if (typeof model.capabilities?.automaticOutput === 'boolean') facts.automaticOutput = model.capabilities.automaticOutput;
@@ -94,8 +111,13 @@ function createCapabilityStore({ load, save }) {
             }])[0];
             updated.delete(modelKey);
             updated.set(modelKey, next);
+            catalog.set(model.id, next);
           }
         }
+        const id = catalogKey(connection, endpoint);
+        catalogs.delete(id);
+        catalogs.set(id, catalog);
+        if (catalogs.size > MAX_ENTRIES) catalogs.delete(catalogs.keys().next().value);
         // Apply a catalog in one transaction: saving each model blocks the main
         // process and triggers settings synchronization for every catalog row.
         // Keep the selected model even when the catalog exceeds the fact cache.
@@ -116,7 +138,9 @@ function createCapabilityStore({ load, save }) {
       if (previous && Date.now() - previous.at < 60000) return previous.promise;
       const promise = (async () => {
         try {
-          const response = await providerFetch(endpoint.replace(/\/+$/, '') + '/models', providerRequestOptions(endpoint, accessKey, { signal: AbortSignal.timeout(3000) }), fetchImpl);
+          // Native subscriptions start a CLI for both account status and the catalog.
+          const signal = AbortSignal.timeout(isLoginProvidersEndpoint(endpoint) ? 10000 : 3000);
+          const response = await providerFetch(endpoint.replace(/\/+$/, '') + '/models', providerRequestOptions(endpoint, accessKey, { signal }), fetchImpl);
           if (response.ok) store.recordCatalog(connectionId, endpoint, await response.json());
         } catch { /* Optional discovery: unsupported catalogs keep response learning. */ }
       })();
@@ -127,8 +151,10 @@ function createCapabilityStore({ load, save }) {
     get(connectionId, endpoint, model) {
       try {
         const connection = target(load(), connectionId, endpoint);
-        return normalizeCapabilities(connection?.capabilities)
-          .find(c => c.endpoint === endpoint && c.model === model) || null;
+        if (!connection) return null;
+        return normalizeCapabilities(connection.capabilities)
+          .find(c => c.endpoint === endpoint && c.model === model)
+          || catalogs.get(catalogKey(connection, endpoint))?.get(model) || null;
       } catch { return null; }
     },
     record(connectionId, endpoint, model, facts) {
@@ -137,7 +163,8 @@ function createCapabilityStore({ load, save }) {
         const connection = target(settings, connectionId, endpoint);
         if (!connection) return false;
         const entries = normalizeCapabilities(connection.capabilities);
-        const old = entries.find(c => c.endpoint === endpoint && c.model === model);
+        const old = entries.find(c => c.endpoint === endpoint && c.model === model)
+          || catalogs.get(catalogKey(connection, endpoint))?.get(model);
         const next = normalizeCapabilities([{ endpoint, model, ...old, ...facts }])[0];
         if (!next || JSON.stringify(old) === JSON.stringify(next)) return false;
         const retained = entries.filter(c => c.endpoint !== endpoint || c.model !== model);
@@ -152,4 +179,4 @@ function createCapabilityStore({ load, save }) {
   return store;
 }
 
-module.exports = { normalizeCapabilities, createCapabilityStore, observedMaxTokensCeiling, modelInputLimits };
+module.exports = { normalizeCapabilities, createCapabilityStore, observedMaxTokensCeiling, modelInputLimits, catalogModels };

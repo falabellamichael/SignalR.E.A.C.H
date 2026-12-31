@@ -52,6 +52,7 @@
     '.sb-popover',
     '.composer-suggestions',
     '.msg-translate-pop',
+    '.desktop-chrome-open',
   ]);
 
   const MODAL_SELECTOR = MODAL_SELECTORS.join(',');

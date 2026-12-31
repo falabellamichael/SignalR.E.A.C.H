@@ -1,4 +1,14 @@
 {
+  "chrome:get": {
+    "module": "main.mjs",
+    "args": [],
+    "returns": "{ ok, maximized?, title?, logo?, menus? }"
+  },
+  "chrome:command": {
+    "module": "main.mjs",
+    "args": ["id"],
+    "returns": "{ ok }"
+  },
   "subscription:status": {
     "module": "main.mjs",
     "args": ["provider"],

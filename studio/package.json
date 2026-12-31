@@ -1,7 +1,7 @@
 {
   "name": "reach-studio",
   "productName": "Reach Studio",
-  "version": "26.12.3",
+  "version": "26.12.5",
   "description": "Desktop workspace for AI agents, browsing, editing, and optional Reach CLI tools",
   "homepage": "https://github.com/falabellamichael/SignalR.E.A.C.H",
   "desktopName": "reach-studio.desktop",
@@ -53,7 +53,7 @@
     "@codemirror/language-data": "^6.5.2",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.3",
+    "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
     "electron": "45.8.2",
     "electron-builder": "^26.18.1",
@@ -67,6 +67,7 @@
     },
     "files": [
       "main.mjs",
+      "desktop-chrome.cjs",
       "preload.cjs",
       "pet-preload.cjs",
       "pet-window.mjs",

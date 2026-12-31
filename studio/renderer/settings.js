@@ -211,6 +211,7 @@ $('#btn-save-budgets').onclick = async () => {
       if (!result.ok) throw new Error(result.err);
       budgetGlobal = { ...budgetGlobal, budgets, settingsRevisions: result.settingsRevisions || budgetGlobal.settingsRevisions };
     }
+    refreshContextStatus();
     $('#budget-status').textContent = 'Saved. Applies to new runs; current runs keep their starting budgets.';
     budgetDirty = false;
   } catch (e) { showSettingsSaveError($('#budget-status'), e, async () => { budgetDirty = false; await openSettingsPanel('budgeting'); }); }
@@ -234,6 +235,7 @@ $('#btn-agent-set-save').onclick = async () => {
       currentAgent = settingsAgent;
       agentNameEl.textContent = settingsAgent.name;
       agentMetaEl.textContent = `${settingsAgent.dir} · ${settingsAgent.model || 'Default model'}`;
+      refreshContextStatus();
     }
     await loadAgentTree();
     $('#agent-settings-status').textContent = 'Saved. Model changes apply to the next run.';

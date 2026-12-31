@@ -582,6 +582,7 @@ function renderChatHistory() {
     if (![...teamConversationViews.values()].some(run => run.wrap === deck)) deck._teamDeck?.dispose();
   }
   teamDeckSlot.replaceChildren();
+  streamBubble = recoveryBubble = null;
   chatLog.innerHTML = '';
   syncChatOrder();
   if (!currentAgent || !currentAgent.messages) { window.ReachActivity.setTeamVisible(false); return; }
@@ -601,6 +602,8 @@ function renderChatHistory() {
       if (m._reachMeta?.question) appendQuestion(m._reachMeta.question);
     }
   });
+  const preview = streamingReplies.get(currentAgent.id);
+  if (preview !== undefined) startStreamBubble(preview);
   // A branch shows where it stems from.
   if (currentAgent.parentChatId && currentAgent.forkIndex !== null) {
     const note = document.createElement('div');
@@ -988,6 +991,8 @@ async function deleteAgentById(id, name) {
     const result = await reachApi.agents.delete(doomedId);
     if (!result.ok) { showNotice(result.err || 'Could not delete conversation.'); await loadAgentTree(); return; }
     runningAgentIds.delete(doomedId);
+    streamingReplies.delete(doomedId);
+    chatReadingOffsets.delete(doomedId);
     setBackgroundAgentGate(doomedId, '', { clear: true });
     discardTeamConversation(doomedId);
   }
@@ -1010,16 +1015,33 @@ $('#btn-agent-delete').onclick = async () => {
 };
 
 // ---------- agent events ----------
+// Saved history only includes finished messages. Keep the current preview per
+// chat so rebuilding the selected transcript doesn't discard a live reply.
+const streamingReplies = new Map();
 let streamBubble = null;
 let recoveryBubble = null;
+function startStreamBubble(preview = '') {
+  streamBubble = recoveryBubble?.isConnected ? recoveryBubble : document.createElement('div');
+  recoveryBubble = null;
+  streamBubble.innerHTML = preview ? md.render(preview) : '';
+  // Don't carry translation state over from a provisional answer.
+  streamBubble._translate = null;
+  streamBubble.className = 'chat-msg assistant streaming';
+  appendChatEntry(streamBubble);
+}
 /* The last rate-limit line shown in the transcript. A crew shares one pace per
  * provider, so several members can hit the same limit in a row; the line is
  * emitted with an identical note each time, so comparing it dedupes the burst
  * without suppressing a genuinely new wait (a shorter or longer one). */
 let lastRateLimitNote = null;
 function handleAgentEvent(ev) {
-  const follow = shouldFollowChat();
-  const readingPosition = captureChatReadingPosition(follow);
+  if (ev.type === 'message-start' && ev.role === 'assistant') {
+    streamingReplies.set(ev.agentId, '');
+  } else if (ev.type === 'delta' && streamingReplies.has(ev.agentId)) {
+    streamingReplies.set(ev.agentId, streamingReplies.get(ev.agentId) + ev.text);
+  } else if (ev.type === 'message-end' || ev.type === 'error' || (ev.type === 'run-state' && ev.status !== 'running')) {
+    streamingReplies.delete(ev.agentId);
+  }
   window.ReachActivity.ingest(ev);
   if (ev.type === 'run-state') {
     if (ev.status === 'running') runningAgentIds.add(ev.agentId);
@@ -1046,24 +1068,14 @@ function handleAgentEvent(ev) {
     } else if (ev.type === 'renamed' || ev.type === 'queued') loadAgentTree();
     return;
   }
+  const follow = shouldFollowChat();
+  const readingPosition = captureChatReadingPosition(follow);
   switch (ev.type) {
     case 'message-start':
-      if (ev.role === 'assistant') {
-        streamBubble = recoveryBubble?.isConnected ? recoveryBubble : document.createElement('div');
-        recoveryBubble = null;
-        streamBubble.innerHTML = '';
-        streamBubble.dataset.raw = '';
-        // A reused recovery bubble drops its DOM but a stale translation state
-        // would hold fragments of the old message — forget it with the nodes.
-        streamBubble._translate = null;
-        streamBubble.className = 'chat-msg assistant streaming';
-        appendChatEntry(streamBubble);
-      }
+      if (ev.role === 'assistant') startStreamBubble();
       break;
     case 'delta':
-      if (streamBubble) {
-        streamBubble.innerHTML = md.render((streamBubble.dataset.raw = (streamBubble.dataset.raw || '') + ev.text));
-      }
+      if (streamBubble && streamingReplies.has(ev.agentId)) streamBubble.innerHTML = md.render(streamingReplies.get(ev.agentId));
       break;
     case 'message-end':
       if (streamBubble) {
