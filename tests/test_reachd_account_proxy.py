@@ -409,6 +409,20 @@ class AccountProxyTests(RelayFixture):
             self.assertEqual(reply.getheader("Content-Type"), "text/event-stream")
             self.assertEqual(reply.getheader("Transfer-Encoding"), "chunked")
 
+    def test_sse_stream_over_two_megabytes_is_not_truncated(self):
+        # A large file-write generation exceeds 2 MB of SSE framing (issue #215).
+        chunk = b'data: {"choices":[{"delta":{"content":"' + b'x' * 1024 + b'"}}]}\n\n'
+        self.reply_headers["Content-Type"] = "text/event-stream"
+        self.reply_body = chunk * 2200 + b'data: [DONE]\n\n'
+        self.assertGreater(len(self.reply_body), 2 * 1024 * 1024)
+        status, data, reply = self.call("POST", "/api/v1/chat/completions", self.session_headers(), b'{}')
+        self.assertEqual(status, 200)
+        self.assertEqual(len(data), len(self.reply_body))
+        self.assertEqual(data, self.reply_body)
+        self.assertTrue(data.endswith(b'data: [DONE]\n\n'))
+        self.assertEqual(reply.getheader("Content-Type"), "text/event-stream")
+        self.assertEqual(reply.getheader("Transfer-Encoding"), "chunked")
+
     def test_account_route_allowlist_cannot_proxy_other_paths(self):
         for path in ("/wallet/../../healthz", "/v1/account/config/extra", "/healthz", "/v1/auth/admin",
                      "/v1/billing", "/v1/billing/stripe", "/billing/return/../admin"):
